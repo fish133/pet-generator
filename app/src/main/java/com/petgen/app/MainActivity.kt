@@ -12,6 +12,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.petgen.app.databinding.ActivityMainBinding
 import java.io.File
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
@@ -28,9 +29,10 @@ class MainActivity : AppCompatActivity() {
         const val KEY_SOUND_TYPE = "sound_type"
         const val DEFAULT_SIZE = 280
         private const val REQUEST_PICK_GIF = 1001
-        // 统一后台线程池，避免频繁 new Thread
-        private val ioExecutor = Executors.newFixedThreadPool(2)
     }
+
+    // 后台线程池随 Activity 生命周期关闭，避免静态线程池常驻
+    private val ioExecutor: ExecutorService = Executors.newFixedThreadPool(2)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -189,6 +191,11 @@ class MainActivity : AppCompatActivity() {
                 binding.tvGifCount.text = "已上传 $count 个 GIF"
             }
         }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        ioExecutor.shutdown()
     }
 
     override fun onResume() {
