@@ -16,24 +16,40 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      PETGEN_STORE_PASSWORD: ${{ secrets.PETGEN_STORE_PASSWORD }}
+      PETGEN_KEY_ALIAS: ${{ secrets.PETGEN_KEY_ALIAS }}
+      PETGEN_KEY_PASSWORD: ${{ secrets.PETGEN_KEY_PASSWORD }}
     steps:
-      - name: Download latest APK
-        run: |
-          for i in 1 2 3; do
-            curl -L --retry 3 --retry-delay 5 -o pet-generator-latest.apk "https://aka.doubaocdn.com/s/LTje9C3F1q" && break
-            echo "Download attempt $i failed, retrying..."
-            sleep 5
-          done
-          ls -la pet-generator-latest.apk
-          test -s pet-generator-latest.apk
+      - name: Check out source
+        uses: actions/checkout@v4
 
-      - name: Create Release
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Decode release keystore
+        if: ${{ secrets.PETGEN_KEYSTORE_BASE64 != '' }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PETGEN_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p "$HOME/.android-keystore"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$HOME/.android-keystore/release.keystore"
+          echo "PETGEN_KEYSTORE_FILE=$HOME/.android-keystore/release.keystore" >> "$GITHUB_ENV"
+
+      - name: Build release APK from source
+        run: gradle assembleRelease --no-daemon
+
+      - name: Publish release APK
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: 桌宠生成器 v2.4.5
           prerelease: false
           make_latest: true
+          files: app/build/outputs/apk/release/*.apk
           body: |
             ## 桌宠生成器 v2.4.5
 
@@ -99,4 +115,3 @@ jobs:
 
             ### v2.2.0
             - 上传 GIF 时可选择帧数：12帧 / 15帧 / 30帧
-          files: pet-generator-latest.apk
