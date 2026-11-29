@@ -18,10 +18,17 @@ android {
 
     signingConfigs {
         release {
-            storeFile file('../release.keystore')
-            storePassword 'petgen2024'
-            keyAlias 'petgen'
-            keyPassword 'petgen2024'
+            def keystorePath = System.getenv("PETGEN_KEYSTORE_FILE") ?: project.findProperty("petgen.keystoreFile")
+            def storePassword = System.getenv("PETGEN_STORE_PASSWORD") ?: project.findProperty("petgen.storePassword")
+            def keyAlias = System.getenv("PETGEN_KEY_ALIAS") ?: project.findProperty("petgen.keyAlias") ?: "petgen"
+            def keyPassword = System.getenv("PETGEN_KEY_PASSWORD") ?: project.findProperty("petgen.keyPassword")
+
+            if (keystorePath != null && storePassword != null && keyPassword != null) {
+                storeFile = file(keystorePath)
+                this.storePassword = storePassword
+                this.keyAlias = keyAlias
+                this.keyPassword = keyPassword
+            }
         }
     }
 
@@ -29,7 +36,7 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            signingConfig signingConfigs.release
+            signingConfig = signingConfigs.release.storeFile != null ? signingConfigs.release : null
         }
     }
     compileOptions {
