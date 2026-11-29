@@ -28,6 +28,7 @@ import android.media.SoundPool
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 class PetFloatingService : Service() {
@@ -37,9 +38,10 @@ class PetFloatingService : Service() {
         var isRunning = false
         private const val CHANNEL_ID = "pet_service_channel"
         private const val NOTIFICATION_ID = 1001
-        // 统一后台线程池，避免频繁 new Thread 的开销
-        private val ioExecutor = Executors.newFixedThreadPool(2)
     }
+
+    // 后台线程池随 Service 生命周期关闭，避免静态线程池常驻
+    private val ioExecutor: ExecutorService = Executors.newFixedThreadPool(2)
 
     private lateinit var windowManager: WindowManager
     private lateinit var petView: View
@@ -364,6 +366,7 @@ class PetFloatingService : Service() {
             handler.post {
                 synchronized(this@PetFloatingService) {
                     pendingSubmitCustomFrames.remove(frames)
+                    currentGifIndex = nextIndex
                 }
                 if (!isRunning) {
                     frames.forEach { try { it.recycle() } catch (_: Exception) {} }
@@ -466,10 +469,12 @@ class PetFloatingService : Service() {
             Toast.makeText(this, "至少保留一个 GIF", Toast.LENGTH_SHORT).show()
             return
         }
+        val removedIndex = gifNames.indexOf(name)
         ioExecutor.execute {
             GifUtils.deleteGif(this, name)
             // 目录扫描与索引夹取均放后台线程，避免主线程 listFiles 造成卡顿/ANR
             loadGifList()
+            if (removedIndex == currentGifIndex) currentGifIndex = 0
             if (currentGifIndex >= gifNames.size) currentGifIndex = 0
             if (isRunning) {
                 loadFramesForGif(currentGifIndex)
@@ -671,6 +676,7 @@ class PetFloatingService : Service() {
         super.onDestroy()
         isRunning = false
         handler.removeCallbacksAndMessages(null)
+        ioExecutor.shutdown()
         try { unregisterReceiver(sizeReceiver) } catch (_: Exception) {}
         try { unregisterReceiver(bubbleReceiver) } catch (_: Exception) {}
         try { unregisterReceiver(refreshGifReceiver) } catch (_: Exception) {}
