@@ -2,11 +2,11 @@
 
 An Android desktop pet generator — upload any GIF sticker, and it becomes an interactive floating desktop pet.
 
-> **This project is AI-assisted (Doubao)**. Code, icon generation scripts, and project structure were all completed by AI. Free to use, modify, and distribute.
+> **This project was AI-assisted (Doubao)**. Code, icon generation scripts, and project structure were all completed by AI. Free to use, modify, and distribute.
 
 ## Download
 
-**[Download the latest APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)** (v2.4.1, 4.7MB, release-signed)
+**[Download the latest APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)** (v2.4.5, release-signed)
 
 Also available on the [Releases page](https://github.com/fish133/pet-generator/releases/tag/latest).
 
@@ -104,6 +104,8 @@ Environment: JDK 17 + Android SDK (platform 34) + Gradle 8.2
 pip install Pillow && python3 generate_icon.py
 gradle assembleRelease
 ```
+
+Release signing credentials and keystore are not committed. Locally put `petgen.keystoreFile`, `petgen.storePassword`, `petgen.keyAlias`, and `petgen.keyPassword` in `local.properties`; CI injects them from GitHub Secrets.
 
 ## Technical highlights
 

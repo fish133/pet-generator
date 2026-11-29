@@ -8,7 +8,7 @@
 
 ## 下载
 
-**[点此下载最新 APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)**（v2.4.1，4.7MB，正式签名）
+**[点此下载最新 APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)**（v2.4.5，正式签名）
 
 也可在 [Releases 页面](https://github.com/fish133/pet-generator/releases/tag/latest) 查看。
 
@@ -106,6 +106,8 @@
 pip install Pillow && python3 generate_icon.py
 gradle assembleRelease
 ```
+
+Release 签名口令和 keystore 不进 Git：本地可在 `local.properties` 配置 `petgen.keystoreFile`、`petgen.storePassword`、`petgen.keyAlias`、`petgen.keyPassword`；CI 从 GitHub Secrets 注入环境变量。
 
 ## 技术要点
 
