@@ -30,6 +30,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Generate launcher icons
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 generate_icon.py
+
+      - name: Set up Gradle 8.4
+        run: |
+          curl -sL https://services.gradle.org/distributions/gradle-8.4-bin.zip -o /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /opt
+          echo "/opt/gradle-8.4/bin" >> "$GITHUB_PATH"
+
       - name: Decode release keystore
         if: ${{ secrets.PETGEN_KEYSTORE_BASE64 != '' }}
         env:
@@ -46,14 +57,19 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: 桌宠生成器 v2.4.5
+          name: 桌宠生成器 v2.4.6
           prerelease: false
           make_latest: true
           files: app/build/outputs/apk/release/*.apk
           body: |
-            ## 桌宠生成器 v2.4.5
+            ## 桌宠生成器 v2.4.6
 
             上传任意 GIF 表情包，自动变成可互动的安卓桌面悬浮窗桌宠。
+
+            ### v2.4.6
+            - 修复源码编译打包缺失启动图标（mipmap）导致的资源链接失败，CI 编译前按 generate_icon.py 现场生成五档密度应用图标
+            - 补齐被引用但缺失的 proguard-rules.pro 配置文件
+            - CI 固定下载 Gradle 8.4，消除 runner 系统 Gradle 版本不可控带来的兼容风险
 
             ### v2.4.5
             - 修复长按删除 GIF 时目录扫描（listFiles）在主线程执行导致的卡顿/ANR，删除素材后目录刷新与索引夹取全部移到后台线程
