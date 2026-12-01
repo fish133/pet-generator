@@ -8,6 +8,7 @@ on:
       - '*.gradle'
       - '*.properties'
       - 'generate_icon.py'
+      - '.github/workflows/**'
   workflow_dispatch:
 
 permissions:
@@ -30,6 +31,19 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Set up Android SDK
+        run: |
+          set -e
+          SDK="$HOME/android-sdk"
+          mkdir -p "$SDK/cmdline-tools"
+          curl -sL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdtools.zip
+          unzip -q /tmp/cmdtools.zip -d "$SDK/cmdline-tools"
+          mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
       - name: Generate launcher icons
         run: |
           python3 -m pip install --quiet pillow
@@ -38,8 +52,8 @@ jobs:
       - name: Set up Gradle 8.4
         run: |
           curl -sL https://services.gradle.org/distributions/gradle-8.4-bin.zip -o /tmp/gradle.zip
-          unzip -q /tmp/gradle.zip -d /opt
-          echo "/opt/gradle-8.4/bin" >> "$GITHUB_PATH"
+          unzip -q /tmp/gradle.zip -d "$HOME"
+          echo "$HOME/gradle-8.4/bin" >> "$GITHUB_PATH"
 
       - name: Decode release keystore
         if: ${{ secrets.PETGEN_KEYSTORE_BASE64 != '' }}
@@ -57,14 +71,19 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: 桌宠生成器 v2.4.6
+          name: 桌宠生成器 v2.4.7
           prerelease: false
           make_latest: true
           files: app/build/outputs/apk/release/*.apk
           body: |
-            ## 桌宠生成器 v2.4.6
+            ## 桌宠生成器 v2.4.7
 
             上传任意 GIF 表情包，自动变成可互动的安卓桌面悬浮窗桌宠。
+
+            ### v2.4.7
+            - 修复源码构建工作流缺失 Android SDK 安装步骤导致的编译失败（runner 无 platform/build-tools，AGP 找不到 SDK），CI 现自动下载 cmdline-tools 并安装 android-34、build-tools 34.0.0、platform-tools
+            - Gradle 解压目录调整到 $HOME，规避 /opt 权限问题
+            - 工作流自身改动纳入触发路径
 
             ### v2.4.6
             - 修复源码编译打包缺失启动图标（mipmap）导致的资源链接失败，CI 编译前按 generate_icon.py 现场生成五档密度应用图标
