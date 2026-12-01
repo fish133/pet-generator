@@ -46,7 +46,7 @@ jobs:
 
       - name: Generate launcher icons
         run: |
-          python3 -m pip install --quiet pillow
+          python3 -c "import PIL" 2>/dev/null || python3 -m pip install --quiet --break-system-packages pillow
           python3 generate_icon.py
 
       - name: Set up Gradle 8.4
@@ -84,6 +84,7 @@ jobs:
             - 修复源码构建工作流缺失 Android SDK 安装步骤导致的编译失败（runner 无 platform/build-tools，AGP 找不到 SDK），CI 现自动下载 cmdline-tools 并安装 android-34、build-tools 34.0.0、platform-tools
             - Gradle 解压目录调整到 $HOME，规避 /opt 权限问题
             - 工作流自身改动纳入触发路径
+            - runner 系统 Python 受 PEP 668 保护，pillow 安装加 --break-system-packages
 
             ### v2.4.6
             - 修复源码编译打包缺失启动图标（mipmap）导致的资源链接失败，CI 编译前按 generate_icon.py 现场生成五档密度应用图标
