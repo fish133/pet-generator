@@ -21,6 +21,7 @@ jobs:
       PETGEN_STORE_PASSWORD: ${{ secrets.PETGEN_STORE_PASSWORD }}
       PETGEN_KEY_ALIAS: ${{ secrets.PETGEN_KEY_ALIAS }}
       PETGEN_KEY_PASSWORD: ${{ secrets.PETGEN_KEY_PASSWORD }}
+      PETGEN_KEYSTORE_BASE64: ${{ secrets.PETGEN_KEYSTORE_BASE64 }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -56,12 +57,10 @@ jobs:
           echo "$HOME/gradle-8.4/bin" >> "$GITHUB_PATH"
 
       - name: Decode release keystore
-        if: ${{ secrets.PETGEN_KEYSTORE_BASE64 != '' }}
-        env:
-          KEYSTORE_BASE64: ${{ secrets.PETGEN_KEYSTORE_BASE64 }}
+        if: ${{ env.PETGEN_KEYSTORE_BASE64 != '' }}
         run: |
           mkdir -p "$HOME/.android-keystore"
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$HOME/.android-keystore/release.keystore"
+          printf '%s' "$PETGEN_KEYSTORE_BASE64" | base64 -d > "$HOME/.android-keystore/release.keystore"
           echo "PETGEN_KEYSTORE_FILE=$HOME/.android-keystore/release.keystore" >> "$GITHUB_ENV"
 
       - name: Build release APK from source
@@ -71,14 +70,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: 桌宠生成器 v2.4.7
+          name: 桌宠生成器 v2.4.8
           prerelease: false
           make_latest: true
           files: app/build/outputs/apk/release/*.apk
           body: |
-            ## 桌宠生成器 v2.4.7
+            ## 桌宠生成器 v2.4.8
 
             上传任意 GIF 表情包，自动变成可互动的安卓桌面悬浮窗桌宠。
+
+            ### v2.4.8
+            - 修复工作流在 step 的 if 条件中直接引用 secrets 上下文导致整个 workflow 解析失败（Unrecognized named-value: 'secrets'）、job 从未实际运行的问题；签名密钥改为在 job 级 env 映射后由 if 引用 env 上下文
+            - 签名密钥 base64 统一经 job 级 env 注入，Decode 步骤在密钥缺失时安全跳过；缺少签名 secrets 时产出未签名包但不阻断构建
 
             ### v2.4.7
             - 修复源码构建工作流缺失 Android SDK 安装步骤导致的编译失败（runner 无 platform/build-tools，AGP 找不到 SDK），CI 现自动下载 cmdline-tools 并安装 android-34、build-tools 34.0.0、platform-tools

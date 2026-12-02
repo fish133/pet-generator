@@ -1,4 +1,4 @@
-// 桌宠生成器 v2.4.7 (versionCode 46) - CI Android SDK fix release
+// 桌宠生成器 v2.4.8 (versionCode 47) - CI secrets env fix release
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
@@ -12,8 +12,8 @@ android {
         applicationId "com.petgen.app"
         minSdk 24
         targetSdk 34
-        versionCode 46
-        versionName "2.4.7"
+        versionCode 47
+        versionName "2.4.8"
     }
 
     signingConfigs {
