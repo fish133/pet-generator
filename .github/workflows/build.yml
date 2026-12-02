@@ -66,18 +66,32 @@ jobs:
       - name: Build release APK from source
         run: gradle assembleRelease --no-daemon
 
+      - name: Stage APK with fixed release name
+        run: |
+          set -e
+          mkdir -p release-dist
+          SRC="$(ls app/build/outputs/apk/release/*.apk | head -1)"
+          echo "Source APK: $SRC"
+          cp "$SRC" release-dist/pet-generator-latest.apk
+          ls -la release-dist
+
       - name: Publish release APK
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: 桌宠生成器 v2.4.8
+          name: 桌宠生成器 v2.4.9
           prerelease: false
           make_latest: true
-          files: app/build/outputs/apk/release/*.apk
+          overwrite_files: true
+          files: release-dist/pet-generator-latest.apk
           body: |
-            ## 桌宠生成器 v2.4.8
+            ## 桌宠生成器 v2.4.9
 
             上传任意 GIF 表情包，自动变成可互动的安卓桌面悬浮窗桌宠。
+
+            ### v2.4.9
+            - 修复 CI 产物以 app-release-unsigned.apk 等构建名上传、未覆盖固定下载名 pet-generator-latest.apk 导致 Release 下载链接仍指向旧版的问题；构建后统一重命名为 pet-generator-latest.apk 并开启 overwrite_files 覆盖旧 asset
+            - 说明：若未在仓库 Secrets 配置 PETGEN_KEYSTORE_BASE64/PETGEN_STORE_PASSWORD/PETGEN_KEY_ALIAS/PETGEN_KEY_PASSWORD，CI 产出为未签名包（可用于核对，无法直接安装）；配置签名 secrets 后自动产出可安装的签名 release 包
 
             ### v2.4.8
             - 修复工作流在 step 的 if 条件中直接引用 secrets 上下文导致整个 workflow 解析失败（Unrecognized named-value: 'secrets'）、job 从未实际运行的问题；签名密钥改为在 job 级 env 映射后由 if 引用 env 上下文
