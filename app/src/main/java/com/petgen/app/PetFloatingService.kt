@@ -292,6 +292,14 @@ class PetFloatingService : Service() {
             synchronized(this@PetFloatingService) {
                 pendingSubmitCustomFrames.add(frames)
             }
+            // 入队后二次检查：若 onDestroy 已清空队列并 shutdown，post 永远不会执行，必须在此自行回收
+            if (!isRunning) {
+                synchronized(this@PetFloatingService) {
+                    pendingSubmitCustomFrames.remove(frames)
+                }
+                frames.forEach { try { it.recycle() } catch (_: Exception) {} }
+                return@execute
+            }
             handler.post {
                 synchronized(this@PetFloatingService) {
                     pendingSubmitCustomFrames.remove(frames)
@@ -387,11 +395,19 @@ class PetFloatingService : Service() {
             }
             synchronized(this@PetFloatingService) {
                 pendingSubmitCustomFrames.add(frames)
+                currentGifIndex = nextIndex
+            }
+            // 入队后二次检查：Service 已销毁时 onDestroy 已清空队列，post 不会执行，需在此回收
+            if (!isRunning) {
+                synchronized(this@PetFloatingService) {
+                    pendingSubmitCustomFrames.remove(frames)
+                }
+                frames.forEach { try { it.recycle() } catch (_: Exception) {} }
+                return@execute
             }
             handler.post {
                 synchronized(this@PetFloatingService) {
                     pendingSubmitCustomFrames.remove(frames)
-                    currentGifIndex = nextIndex
                 }
                 if (!isRunning) {
                     frames.forEach { try { it.recycle() } catch (_: Exception) {} }
@@ -499,8 +515,11 @@ class PetFloatingService : Service() {
             GifUtils.deleteGif(this, name)
             // 目录扫描与索引夹取均放后台线程，避免主线程 listFiles 造成卡顿/ANR
             loadGifList()
-            if (removedIndex == currentGifIndex) currentGifIndex = 0
-            if (currentGifIndex >= gifNames.size) currentGifIndex = 0
+            // 删除项在当前位置之前时，后面的 GIF 整体前移一位，当前索引必须同步 -1，否则会莫名跳到下一个表情
+            if (removedIndex >= 0 && removedIndex < currentGifIndex) {
+                currentGifIndex--
+            }
+            if (currentGifIndex !in gifNames.indices) currentGifIndex = 0
             if (isRunning) {
                 loadFramesForGif(currentGifIndex)
             }
