@@ -53,41 +53,49 @@ object GifUtils {
         val bitmap = Bitmap.createBitmap(workW, workH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
-        for ((index, frameIdx) in frameIndices.withIndex()) {
-            // 计算该帧的时间点
-            val timeMs = if (totalFrames > 1) {
-                (frameIdx * movie.duration() / totalFrames).coerceAtMost(movie.duration() - 1)
-            } else 0
+        // 任何一帧在缩放/压缩阶段抛异常，都必须回收工作位图，否则整批帧的内存全部泄漏
+        try {
+            for ((index, frameIdx) in frameIndices.withIndex()) {
+                // 计算该帧的时间点
+                val timeMs = if (totalFrames > 1) {
+                    (frameIdx * movie.duration() / totalFrames).coerceAtMost((movie.duration() - 1).coerceAtLeast(0))
+                } else 0
 
-            canvas.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR)
-            movie.setTime(timeMs)
-            canvas.save()
-            canvas.scale(workScale, workScale)
-            movie.draw(canvas, 0f, 0f)
-            canvas.restore()
+                canvas.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR)
+                movie.setTime(timeMs)
+                canvas.save()
+                canvas.scale(workScale, workScale)
+                movie.draw(canvas, 0f, 0f)
+                canvas.restore()
 
-            // 缩放到目标尺寸，保持比例
-            val scaled = if (workW != targetSize || workH != targetSize) {
-                val scale = minOf(targetSize.toFloat() / workW, targetSize.toFloat() / workH)
-                val sw = (workW * scale).toInt().coerceAtLeast(1)
-                val sh = (workH * scale).toInt().coerceAtLeast(1)
-                val result = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
-                val c = Canvas(result)
-                val tmp = Bitmap.createScaledBitmap(bitmap, sw, sh, true)
-                c.drawBitmap(tmp, ((targetSize - sw) / 2).toFloat(), ((targetSize - sh) / 2).toFloat(), null)
-                tmp.recycle()
-                result
-            } else bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                // 缩放到目标尺寸，保持比例
+                val scaled = if (workW != targetSize || workH != targetSize) {
+                    val scale = minOf(targetSize.toFloat() / workW, targetSize.toFloat() / workH)
+                    val sw = (workW * scale).toInt().coerceAtLeast(1)
+                    val sh = (workH * scale).toInt().coerceAtLeast(1)
+                    val result = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+                    val c = Canvas(result)
+                    val tmp = Bitmap.createScaledBitmap(bitmap, sw, sh, true)
+                    c.drawBitmap(tmp, ((targetSize - sw) / 2).toFloat(), ((targetSize - sh) / 2).toFloat(), null)
+                    tmp.recycle()
+                    result
+                } else bitmap.copy(Bitmap.Config.ARGB_8888, false)
 
-            val outFile = File(outputDir, "frame_${index + 1}.png")
-            FileOutputStream(outFile).use { out ->
-                scaled.compress(Bitmap.CompressFormat.PNG, 100, out)
+                val outFile = File(outputDir, "frame_${index + 1}.png")
+                // 压缩失败（磁盘满/IO 异常）时也要回收本帧，不能让 scaled 悬空
+                try {
+                    FileOutputStream(outFile).use { out ->
+                        scaled.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    }
+                } finally {
+                    if (scaled != bitmap) scaled.recycle()
+                }
+                savedFiles.add(outFile)
             }
-            if (scaled != bitmap) scaled.recycle()
-            savedFiles.add(outFile)
+        } finally {
+            bitmap.recycle()
         }
 
-        bitmap.recycle()
         return savedFiles
     }
 
@@ -115,26 +123,29 @@ object GifUtils {
         var iterations = 0
         val maxIterations = 800 // 最多采样 16 秒，防止超长 GIF 导致帧估计卡死
 
-        while (t < duration && iterations < maxIterations) {
-            c2.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR)
-            movie.setTime(t)
-            c2.save()
-            c2.scale(workScale, workScale)
-            movie.draw(c2, 0f, 0f)
-            c2.restore()
+        try {
+            while (t < duration && iterations < maxIterations) {
+                c2.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR)
+                movie.setTime(t)
+                c2.save()
+                c2.scale(workScale, workScale)
+                movie.draw(c2, 0f, 0f)
+                c2.restore()
 
-            if (t == 0 || !bitmapsEqual(bmp1, bmp2)) {
-                frameCount++
-                // 复制 bmp2 到 bmp1
-                c1.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR)
-                c1.drawBitmap(bmp2, 0f, 0f, null)
+                if (t == 0 || !bitmapsEqual(bmp1, bmp2)) {
+                    frameCount++
+                    // 复制 bmp2 到 bmp1
+                    c1.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR)
+                    c1.drawBitmap(bmp2, 0f, 0f, null)
+                }
+                t += step
+                iterations++
             }
-            t += step
-            iterations++
+        } finally {
+            // 采样过程抛异常也要回收两张采样位图
+            bmp1.recycle()
+            bmp2.recycle()
         }
-
-        bmp1.recycle()
-        bmp2.recycle()
 
         // 至少 1 帧，最多 60 帧
         return frameCount.coerceIn(1, 60)
