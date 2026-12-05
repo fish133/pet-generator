@@ -18,16 +18,16 @@ android {
 
     signingConfigs {
         release {
-            def keystorePath = System.getenv("PETGEN_KEYSTORE_FILE") ?: project.findProperty("petgen.keystoreFile")
-            def storePassword = System.getenv("PETGEN_STORE_PASSWORD") ?: project.findProperty("petgen.storePassword")
-            def keyAlias = System.getenv("PETGEN_KEY_ALIAS") ?: project.findProperty("petgen.keyAlias") ?: "petgen"
-            def keyPassword = System.getenv("PETGEN_KEY_PASSWORD") ?: project.findProperty("petgen.keyPassword")
+            def ksPath = System.getenv("PETGEN_KEYSTORE_FILE") ?: project.findProperty("petgen.keystoreFile")
+            def ksStorePass = System.getenv("PETGEN_STORE_PASSWORD") ?: project.findProperty("petgen.storePassword")
+            def ksAlias = System.getenv("PETGEN_KEY_ALIAS") ?: project.findProperty("petgen.keyAlias") ?: "petgen"
+            def ksKeyPass = System.getenv("PETGEN_KEY_PASSWORD") ?: project.findProperty("petgen.keyPassword")
 
-            if (keystorePath != null && storePassword != null && keyPassword != null) {
-                storeFile = file(keystorePath)
-                this.storePassword = storePassword
-                this.keyAlias = keyAlias
-                this.keyPassword = keyPassword
+            if (ksPath != null && ksStorePass != null && ksKeyPass != null) {
+                storeFile = file(ksPath)
+                storePassword = ksStorePass
+                keyAlias = ksAlias
+                keyPassword = ksKeyPass
             }
         }
     }
