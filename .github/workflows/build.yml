@@ -79,15 +79,19 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: 桌宠生成器 v2.4.9
+          name: 桌宠生成器 v2.5.0
           prerelease: false
           make_latest: true
           overwrite_files: true
           files: release-dist/pet-generator-latest.apk
           body: |
-            ## 桌宠生成器 v2.4.9
+            ## 桌宠生成器 v2.5.0
 
             上传任意 GIF 表情包，自动变成可互动的安卓桌面悬浮窗桌宠。
+
+            ### v2.5.0
+            - 修复待机帧加载缺少并发守卫：动画每 80ms 取一次空闲帧，在首帧尚未解码完成（或解码失败）时会把整批 512x512 帧反复提交到后台线程池，启动瞬间可能并发解码多批（每批最多 30 帧）引发瞬时 OOM/磁盘风暴
+            - 增加「单飞」守卫，同一时刻只允许一批待机帧解码；解码失败时锁定该 GIF 索引不再自动重试，避免坏帧导致每 80ms 无限重试打满线程池；刷新素材或切换 GIF 后自动复位
 
             ### v2.4.9
             - 修复 CI 产物以 app-release-unsigned.apk 等构建名上传、未覆盖固定下载名 pet-generator-latest.apk 导致 Release 下载链接仍指向旧版的问题；构建后统一重命名为 pet-generator-latest.apk 并开启 overwrite_files 覆盖旧 asset
