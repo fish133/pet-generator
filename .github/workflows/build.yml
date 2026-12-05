@@ -79,15 +79,21 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: 桌宠生成器 v2.5.0
+          name: 桌宠生成器 v2.5.1
           prerelease: false
           make_latest: true
           overwrite_files: true
           files: release-dist/pet-generator-latest.apk
           body: |
-            ## 桌宠生成器 v2.5.0
+            ## 桌宠生成器 v2.5.1
 
             上传任意 GIF 表情包，自动变成可互动的安卓桌面悬浮窗桌宠。
+
+            ### v2.5.1
+            - 修复 GIF 解析在缩放/压缩环节抛异常时工作位图与当帧位图未回收的问题，批量上传异常不再造成整批内存泄漏
+            - 修复帧数估算采样异常时两张采样位图未回收的问题
+            - 修复 Service 销毁瞬间交互 GIF 已解码入队、但主线程回调随之被移除导致该批帧永久泄漏的竞态（切换表情与点击切 GIF 两条路径）
+            - 修复删除排在前面的 GIF 后当前索引未随之前移、导致桌宠莫名跳到下一个表情的索引错位
 
             ### v2.5.0
             - 修复待机帧加载缺少并发守卫：动画每 80ms 取一次空闲帧，在首帧尚未解码完成（或解码失败）时会把整批 512x512 帧反复提交到后台线程池，启动瞬间可能并发解码多批（每批最多 30 帧）引发瞬时 OOM/磁盘风暴
