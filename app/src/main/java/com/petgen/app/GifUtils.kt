@@ -82,15 +82,17 @@ object GifUtils {
                 } else bitmap.copy(Bitmap.Config.ARGB_8888, false)
 
                 val outFile = File(outputDir, "frame_${index + 1}.png")
+                var compressed = false
                 // 压缩失败（磁盘满/IO 异常）时也要回收本帧，不能让 scaled 悬空
                 try {
                     FileOutputStream(outFile).use { out ->
-                        scaled.compress(Bitmap.CompressFormat.PNG, 100, out)
+                        compressed = scaled.compress(Bitmap.CompressFormat.PNG, 100, out)
                     }
                 } finally {
                     if (scaled != bitmap) scaled.recycle()
                 }
-                savedFiles.add(outFile)
+                // compress 返回 false 时文件是残缺的，不能计入成功帧，否则播放到一半会突然断帧
+                if (compressed) savedFiles.add(outFile) else outFile.delete()
             }
         } finally {
             bitmap.recycle()
