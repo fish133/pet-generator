@@ -79,15 +79,21 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: 桌宠生成器 v2.5.1
+          name: 桌宠生成器 v2.5.2
           prerelease: false
           make_latest: true
           overwrite_files: true
           files: release-dist/pet-generator-latest.apk
           body: |
-            ## 桌宠生成器 v2.5.1
+            ## 桌宠生成器 v2.5.2
 
             上传任意 GIF 表情包，自动变成可互动的安卓桌面悬浮窗桌宠。
+
+            ### v2.5.2
+            - 修复随机表情与点击切 GIF 在后台线程按过期下标取素材名、列表被删除操作改短时抛 IndexOutOfBoundsException 导致进程崩溃的问题
+            - 素材列表与当前索引加 @Volatile，修复主线程与后台线程之间读到过期快照的可见性问题
+            - 拖动桌宠时位置夹取在屏幕范围内，修复拖出屏幕后桌宠彻底找不回来的问题
+            - 上传 GIF 时 compress 返回 false 的残缺帧不再计入成功帧，避免播放到中途突然断帧
 
             ### v2.5.1
             - 修复 GIF 解析在缩放/压缩环节抛异常时工作位图与当帧位图未回收的问题，批量上传异常不再造成整批内存泄漏
