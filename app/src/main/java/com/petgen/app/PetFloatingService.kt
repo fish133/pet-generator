@@ -91,9 +91,11 @@ class PetFloatingService : Service() {
     }
 
     // ===== GIF 素材管理（按需加载，避免 OOM）=====
-    private var gifNames: List<String> = emptyList()       // 所有 GIF 名称
+    // 素材列表与当前索引会被主线程（动画/菜单）和后台线程（目录扫描/切换）同时读写，
+    // 加 @Volatile 保证跨线程看到最新值，避免拿到过期的列表快照而按下标越界
+    @Volatile private var gifNames: List<String> = emptyList()   // 所有 GIF 名称
     private var currentFrames: List<Bitmap> = emptyList()   // 当前正在播放的帧
-    private var currentGifIndex = 0                          // 当前 idle 用的 GIF 索引
+    @Volatile private var currentGifIndex = 0                // 当前 idle 用的 GIF 索引
     private var isPlayingCustom = false                       // 是否正在播放点击触发的 GIF
     private var customFrames: List<Bitmap> = emptyList()     // 点击触发播放的帧
     // 已被替换、等待 500ms 延迟回收的旧帧批次（防销毁时漏回收导致 Bitmap 泄漏）
@@ -281,8 +283,11 @@ class PetFloatingService : Service() {
             target = (Math.random() * count).toInt()
         }
         val idx = target
+        // 下标来自上面的列表快照，后台线程真正执行时列表可能已被删除操作改短，
+        // 直接 gifNames[idx] 会抛 IndexOutOfBoundsException 并让线程池线程直接崩掉进程
+        val name = gifNames.getOrNull(idx) ?: return
         ioExecutor.execute {
-            val frames = GifUtils.loadGifFrames(this, gifNames[idx])
+            val frames = GifUtils.loadGifFrames(this, name)
             if (frames.isEmpty()) return@execute
             // Service 已在后台加载期间销毁：直接回收，不入待提交队列
             if (!isRunning) {
@@ -356,9 +361,16 @@ class PetFloatingService : Service() {
                     }
                 }
                 if (isDragging) {
-                    layoutParams?.x = initialX + dx.toInt()
-                    layoutParams?.y = initialY + dy.toInt()
-                    try { windowManager.updateViewLayout(petView, layoutParams) } catch (_: Exception) {}
+                    val lp = layoutParams
+                    if (lp != null) {
+                        // 夹取到屏幕内：否则可以把桌宠拖到完全出屏，之后就再也点不到、摸不回来了
+                        val dm = resources.displayMetrics
+                        val maxX = (dm.widthPixels - lp.width).coerceAtLeast(0)
+                        val maxY = (dm.heightPixels - lp.height).coerceAtLeast(0)
+                        lp.x = (initialX + dx.toInt()).coerceIn(0, maxX)
+                        lp.y = (initialY + dy.toInt()).coerceIn(0, maxY)
+                        try { windowManager.updateViewLayout(petView, lp) } catch (_: Exception) {}
+                    }
                 }
                 true
             }
@@ -385,8 +397,10 @@ class PetFloatingService : Service() {
             return
         }
         val nextIndex = (currentGifIndex + 1) % gifNames.size
+        // 后台线程执行时列表可能已变短，先取名称再提交任务，避免按下标取值越界崩溃
+        val nextName = gifNames.getOrNull(nextIndex) ?: return
         ioExecutor.execute {
-            val frames = GifUtils.loadGifFrames(this, gifNames[nextIndex])
+            val frames = GifUtils.loadGifFrames(this, nextName)
             if (frames.isEmpty()) return@execute
             // Service 已在后台加载期间销毁：直接回收，不入待提交队列
             if (!isRunning) {
