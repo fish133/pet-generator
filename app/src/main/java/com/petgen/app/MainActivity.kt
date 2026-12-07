@@ -14,6 +14,7 @@ import com.petgen.app.databinding.ActivityMainBinding
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 class MainActivity : AppCompatActivity() {
 
@@ -153,7 +154,7 @@ class MainActivity : AppCompatActivity() {
         }
         Toast.makeText(this, "正在解析 GIF（${maxFrames}帧）...", Toast.LENGTH_SHORT).show()
         var outputDir: File? = null
-        ioExecutor.execute {
+        runInBackground {
             try {
                 // 生成唯一名称（用时间戳）
                 val gifName = "gif_${System.currentTimeMillis()}"
@@ -161,6 +162,8 @@ class MainActivity : AppCompatActivity() {
                 val frames = GifUtils.extractGifFrames(this, uri, outputDir!!, maxFrames = maxFrames, targetSize = 512)
 
                 runOnUiThread {
+                    // 上传期间 Activity 已被销毁（用户按返回）：此时不能再碰 binding，也没必要刷新计数
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     if (frames.isNotEmpty()) {
                         Toast.makeText(this, "上传成功！已提取 ${frames.size} 帧", Toast.LENGTH_SHORT).show()
                         updateGifCount()
@@ -178,16 +181,30 @@ class MainActivity : AppCompatActivity() {
                 // 异常中断时清理半成品目录与损坏帧，避免残留磁盘垃圾
                 outputDir?.deleteRecursively()
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     Toast.makeText(this, "解析出错：${e.message}", Toast.LENGTH_SHORT).show()
                 }
             }
         }
     }
 
+    /**
+     * 统一的后台提交入口：Activity 销毁后 ioExecutor 已 shutdown，
+     * 此时再 execute 会抛 RejectedExecutionException 并崩在调用线程（通常是主线程），必须吞掉
+     */
+    private fun runInBackground(task: () -> Unit) {
+        try {
+            ioExecutor.execute(task)
+        } catch (_: RejectedExecutionException) {
+            // 已销毁，任务无需再执行
+        }
+    }
+
     private fun updateGifCount() {
-        ioExecutor.execute {
+        runInBackground {
             val count = GifUtils.getGifList(this).size
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 binding.tvGifCount.text = "已上传 $count 个 GIF"
             }
         }
