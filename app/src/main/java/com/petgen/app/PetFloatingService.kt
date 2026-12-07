@@ -582,10 +582,18 @@ class PetFloatingService : Service() {
 
     // ===== 大小 =====
     private fun updatePetSize(size: Int) {
-        petSize = size
-        layoutParams?.width = size
-        layoutParams?.height = size
-        try { windowManager.updateViewLayout(petView, layoutParams) } catch (_: Exception) {}
+        // 存档可能来自旧版本/被外部改写，夹取到合法区间，避免负尺寸让 WindowManager 直接抛异常
+        petSize = size.coerceIn(80, 800)
+        val lp = layoutParams ?: return
+        lp.width = petSize
+        lp.height = petSize
+        // 变大后原坐标可能让桌宠越出屏幕，同步夹取回来，否则右下角的桌宠会被裁掉一半
+        val dm = resources.displayMetrics
+        val maxX = (dm.widthPixels - petSize).coerceAtLeast(0)
+        val maxY = (dm.heightPixels - petSize).coerceAtLeast(0)
+        lp.x = lp.x.coerceIn(0, maxX)
+        lp.y = lp.y.coerceIn(0, maxY)
+        try { windowManager.updateViewLayout(petView, lp) } catch (_: Exception) {}
     }
 
     // ===== 生命周期 =====
@@ -593,7 +601,7 @@ class PetFloatingService : Service() {
         super.onCreate()
         isRunning = true
         prefs = getSharedPreferences(MainActivity.PREFS_NAME, MODE_PRIVATE)
-        petSize = prefs.getInt(MainActivity.KEY_SIZE, MainActivity.DEFAULT_SIZE)
+        petSize = prefs.getInt(MainActivity.KEY_SIZE, MainActivity.DEFAULT_SIZE).coerceIn(80, 800)
         loadBubbleTexts()
         loadSoundSettings()
 
