@@ -79,15 +79,22 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: 桌宠生成器 v2.5.3
+          name: 桌宠生成器 v2.5.4
           prerelease: false
           make_latest: true
           overwrite_files: true
           files: release-dist/pet-generator-latest.apk
           body: |
-            ## 桌宠生成器 v2.5.3
+            ## 桌宠生成器 v2.5.4
 
             上传任意 GIF 表情包，自动变成可互动的安卓桌面悬浮窗桌宠。
+
+            ### v2.5.4
+            - 修复切换 / 删除 / 刷新素材时后台刚解码完 Service 已被销毁的竞态：整批新帧原本仍会被挂到 currentFrames，而 onDestroy 早已回收过旧帧并关闭线程池，这批位图（最多 30 张 512x512，约 30MB）永久泄漏；现在解码完成先检查运行状态，已销毁则就地回收
+            - 后台任务提交统一走 postInBackground 并吞掉 RejectedExecutionException，修复 Service 销毁瞬间广播回调 / 菜单点击向已关闭线程池提交任务抛异常崩进程的问题
+            - 待机帧批次 currentFrames 加 @Volatile，修复主线程动画读到过期帧批次的问题
+            - 表情菜单里的下标在建菜单后被后台刷新改短时不再越界，之前越界会让 currentGifIndex 永久指空、桌宠变空白
+            - 切换 / 删除 / 刷新素材后到达的主线程回调增加运行状态守卫
 
             ### v2.5.3
             - 修复上传大 GIF 后立刻退出主界面时，后台任务回到主线程刷新列表会往已 shutdown 的线程池提交任务、抛 RejectedExecutionException 崩溃的问题
