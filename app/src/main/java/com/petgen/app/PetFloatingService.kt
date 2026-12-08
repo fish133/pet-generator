@@ -30,6 +30,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 class PetFloatingService : Service() {
 
@@ -42,6 +43,20 @@ class PetFloatingService : Service() {
 
     // 后台线程池随 Service 生命周期关闭，避免静态线程池常驻
     private val ioExecutor: ExecutorService = Executors.newFixedThreadPool(2)
+
+    /**
+     * 统一的后台提交入口：onDestroy 已 shutdown 线程池后再 execute 会抛 RejectedExecutionException。
+     * 广播回调、菜单点击里抛在主线程序列，会直接崩进程，必须吞掉并报告"没提交成功"。
+     * @return true 已入队；false 线程池已关闭，任务不会执行
+     */
+    private fun postInBackground(task: () -> Unit): Boolean {
+        return try {
+            ioExecutor.execute(task)
+            true
+        } catch (_: RejectedExecutionException) {
+            false
+        }
+    }
 
     private lateinit var windowManager: WindowManager
     private lateinit var petView: View
@@ -94,7 +109,8 @@ class PetFloatingService : Service() {
     // 素材列表与当前索引会被主线程（动画/菜单）和后台线程（目录扫描/切换）同时读写，
     // 加 @Volatile 保证跨线程看到最新值，避免拿到过期的列表快照而按下标越界
     @Volatile private var gifNames: List<String> = emptyList()   // 所有 GIF 名称
-    private var currentFrames: List<Bitmap> = emptyList()   // 当前正在播放的帧
+    // 后台线程整批替换、主线程动画每 80ms 读取，加 @Volatile 保证主线程能看到最新批次
+    @Volatile private var currentFrames: List<Bitmap> = emptyList()   // 当前正在播放的帧
     @Volatile private var currentGifIndex = 0                // 当前 idle 用的 GIF 索引
     private var isPlayingCustom = false                       // 是否正在播放点击触发的 GIF
     private var customFrames: List<Bitmap> = emptyList()     // 点击触发播放的帧
@@ -116,14 +132,22 @@ class PetFloatingService : Service() {
     /** 加载指定 GIF 的帧到 currentFrames（延迟回收旧帧避免动画线程竞争） */
     @Synchronized
     private fun loadFramesForGif(index: Int): List<Bitmap> {
-        val oldFrames = currentFrames
-        currentFrames = if (index >= 0 && index < gifNames.size) {
+        val loaded = if (index >= 0 && index < gifNames.size) {
             GifUtils.loadGifFrames(this, gifNames[index])
         } else {
             emptyList()
         }
+        // 解码期间 Service 可能已被销毁：onDestroy 已经回收过 currentFrames 并 shutdown 线程池，
+        // 此时再把新批次挂到 currentFrames，就再也没有任何代码会回收它们
+        // （一批最多 30 张 512x512 ≈ 30MB）。切换 / 删除 / 刷新 / 启动加载四条后台路径都会走到这里
+        if (!isRunning) {
+            loaded.forEach { try { it.recycle() } catch (_: Exception) {} }
+            return emptyList()
+        }
+        val oldFrames = currentFrames
+        currentFrames = loaded
         // 记录解码结果：失败则锁定该索引不再自动重试，成功则复位
-        idleLoadFailedIndex = if (currentFrames.isEmpty()) index else -1
+        idleLoadFailedIndex = if (loaded.isEmpty()) index else -1
         if (oldFrames.isNotEmpty()) {
             pendingOldFrames.add(oldFrames)
             // 延迟回收旧帧，等待动画线程切换到新帧后再回收，避免 recycled bitmap 崩溃
@@ -149,15 +173,16 @@ class PetFloatingService : Service() {
             idleLoadInFlight = true
         }
         try {
-            ioExecutor.execute {
+            val queued = postInBackground {
                 try {
                     loadFramesForGif(idx)
                 } finally {
                     idleLoadInFlight = false
                 }
             }
+            // 线程池已随 Service 关闭：任务没入队，守卫必须立刻复位，否则再也不会尝试加载
+            if (!queued) idleLoadInFlight = false
         } catch (e: Exception) {
-            // 线程池已随 Service 关闭等情况：复位守卫，避免永久卡死
             idleLoadInFlight = false
         }
         return emptyList()
@@ -187,10 +212,11 @@ class PetFloatingService : Service() {
     private val refreshGifReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == "com.petgen.app.REFRESH_GIFS") {
-                ioExecutor.execute {
+                postInBackground {
                     loadGifList()
                     loadFramesForGif(currentGifIndex)
                     handler.post {
+                        if (!isRunning) return@post
                         currentFrame = 0
                         Toast.makeText(this@PetFloatingService, "素材已刷新", Toast.LENGTH_SHORT).show()
                     }
@@ -286,13 +312,13 @@ class PetFloatingService : Service() {
         // 下标来自上面的列表快照，后台线程真正执行时列表可能已被删除操作改短，
         // 直接 gifNames[idx] 会抛 IndexOutOfBoundsException 并让线程池线程直接崩掉进程
         val name = gifNames.getOrNull(idx) ?: return
-        ioExecutor.execute {
+        postInBackground {
             val frames = GifUtils.loadGifFrames(this, name)
-            if (frames.isEmpty()) return@execute
+            if (frames.isEmpty()) return@postInBackground
             // Service 已在后台加载期间销毁：直接回收，不入待提交队列
             if (!isRunning) {
                 frames.forEach { try { it.recycle() } catch (_: Exception) {} }
-                return@execute
+                return@postInBackground
             }
             synchronized(this@PetFloatingService) {
                 pendingSubmitCustomFrames.add(frames)
@@ -303,7 +329,7 @@ class PetFloatingService : Service() {
                     pendingSubmitCustomFrames.remove(frames)
                 }
                 frames.forEach { try { it.recycle() } catch (_: Exception) {} }
-                return@execute
+                return@postInBackground
             }
             handler.post {
                 synchronized(this@PetFloatingService) {
@@ -399,13 +425,13 @@ class PetFloatingService : Service() {
         val nextIndex = (currentGifIndex + 1) % gifNames.size
         // 后台线程执行时列表可能已变短，先取名称再提交任务，避免按下标取值越界崩溃
         val nextName = gifNames.getOrNull(nextIndex) ?: return
-        ioExecutor.execute {
+        postInBackground {
             val frames = GifUtils.loadGifFrames(this, nextName)
-            if (frames.isEmpty()) return@execute
+            if (frames.isEmpty()) return@postInBackground
             // Service 已在后台加载期间销毁：直接回收，不入待提交队列
             if (!isRunning) {
                 frames.forEach { try { it.recycle() } catch (_: Exception) {} }
-                return@execute
+                return@postInBackground
             }
             synchronized(this@PetFloatingService) {
                 pendingSubmitCustomFrames.add(frames)
@@ -417,7 +443,7 @@ class PetFloatingService : Service() {
                     pendingSubmitCustomFrames.remove(frames)
                 }
                 frames.forEach { try { it.recycle() } catch (_: Exception) {} }
-                return@execute
+                return@postInBackground
             }
             handler.post {
                 synchronized(this@PetFloatingService) {
@@ -505,16 +531,21 @@ class PetFloatingService : Service() {
     }
 
     private fun switchToGif(index: Int) {
-        currentGifIndex = index
+        // 菜单里的下标来自建菜单那一刻的列表快照，期间若有后台刷新/删除把列表改短，
+        // 直接把越界值写进 currentGifIndex 会让 getCurrentIdleFrames 永远返回空、桌宠变空白
+        if (gifNames.isEmpty()) return
+        val target = index.coerceIn(0, gifNames.size - 1)
+        currentGifIndex = target
         isPlayingCustom = false
         customFrames.forEach { try { it.recycle() } catch (_: Exception) {} }
         customFrames = emptyList()
-        ioExecutor.execute {
-            loadFramesForGif(index)
+        postInBackground {
+            loadFramesForGif(target)
             handler.post {
+                if (!isRunning) return@post
                 currentFrame = 0
                 hideEmojiMenu()
-                Toast.makeText(this@PetFloatingService, "已切换到 GIF ${index + 1}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@PetFloatingService, "已切换到 GIF ${target + 1}", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -525,7 +556,7 @@ class PetFloatingService : Service() {
             return
         }
         val removedIndex = gifNames.indexOf(name)
-        ioExecutor.execute {
+        postInBackground {
             GifUtils.deleteGif(this, name)
             // 目录扫描与索引夹取均放后台线程，避免主线程 listFiles 造成卡顿/ANR
             loadGifList()
@@ -538,6 +569,7 @@ class PetFloatingService : Service() {
                 loadFramesForGif(currentGifIndex)
             }
             handler.post {
+                if (!isRunning) return@post
                 currentFrame = 0
                 hideEmojiMenu()
                 Toast.makeText(this, "已删除", Toast.LENGTH_SHORT).show()
@@ -676,7 +708,7 @@ class PetFloatingService : Service() {
         handler.postDelayed(randomEmojiRunnable, 10000)
 
         // 后台加载素材目录与初始帧，避免主线程磁盘 I/O 造成启动卡顿/ANR
-        ioExecutor.execute {
+        postInBackground {
             loadGifList()
             loadFramesForGif(currentGifIndex)
         }
