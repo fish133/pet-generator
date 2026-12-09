@@ -79,15 +79,21 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: 桌宠生成器 v2.5.4
+          name: 桌宠生成器 v2.5.5
           prerelease: false
           make_latest: true
           overwrite_files: true
           files: release-dist/pet-generator-latest.apk
           body: |
-            ## 桌宠生成器 v2.5.4
+            ## 桌宠生成器 v2.5.5
 
             上传任意 GIF 表情包，自动变成可互动的安卓桌面悬浮窗桌宠。
+
+            ### v2.5.5
+            - 待机帧解码锁与状态锁拆分：之前 getCurrentIdleFrames 在主线程取实例锁，而该锁被后台整批解码（最多 30 张 512x512）持有，启动 / 刷新后的加载窗口里主线程会被阻塞几百毫秒到数秒，表现为动画卡死、点击无响应甚至 ANR
+            - 回收帧批次前先摘掉正在显示的位图并换回占位图，修复自定义表情播完、切换 GIF、待机批次被替换等场景下 View 绘制已回收 Bitmap 抛 "Canvas: trying to use a recycled bitmap" 崩溃的问题
+            - 帧文件按帧号排序加载，中间某一帧缺失（压缩失败被删除）时不再整段截断，后面的帧仍能播出
+            - 加载帧时缩放失败（多为 OOM）也会回收源位图与半成品，避免整批漏内存
 
             ### v2.5.4
             - 修复切换 / 删除 / 刷新素材时后台刚解码完 Service 已被销毁的竞态：整批新帧原本仍会被挂到 currentFrames，而 onDestroy 早已回收过旧帧并关闭线程池，这批位图（最多 30 张 512x512，约 30MB）永久泄漏；现在解码完成先检查运行状态，已销毁则就地回收
