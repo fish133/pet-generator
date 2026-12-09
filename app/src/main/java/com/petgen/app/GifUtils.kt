@@ -10,6 +10,9 @@ import java.io.FileOutputStream
 
 object GifUtils {
 
+    // 帧文件名格式：frame_1.png、frame_2.png……
+    private val FRAME_FILE_REGEX = Regex("^frame_(\\d+)\\.png$")
+
     /**
      * 从 Uri 解析 GIF，提取最多 maxFrames 帧，保存到目标目录
      * @return 保存的帧文件列表
@@ -191,32 +194,48 @@ object GifUtils {
         val opts = android.graphics.BitmapFactory.Options().apply {
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        var i = 1
-        while (true) {
-            val file = File(dir, "frame_$i.png")
-            if (!file.exists()) break
+        // 按帧号排序读取：之前是 frame_1、frame_2… 顺序探测，一旦中间某帧缺失（压缩失败被删除、
+        // 或者文件被外部清理）就在缺口处 break，后面完好的帧永远播不到，动画凭空少一截
+        val frameFiles = dir.listFiles { _, n -> FRAME_FILE_REGEX.matches(n) }
+            ?.sortedBy { FRAME_FILE_REGEX.find(it.name)?.groupValues?.get(1)?.toIntOrNull() ?: Int.MAX_VALUE }
+            ?: emptyList()
+        for (file in frameFiles) {
             try {
                 val bmp = android.graphics.BitmapFactory.decodeFile(file.absolutePath, opts)
                 if (bmp != null) {
-                    // 缩放到 targetSize，保持比例居中
-                    val scaled = if (bmp.width != targetSize || bmp.height != targetSize) {
-                        val scale = minOf(targetSize.toFloat() / bmp.width, targetSize.toFloat() / bmp.height)
-                        val sw = (bmp.width * scale).toInt().coerceAtLeast(1)
-                        val sh = (bmp.height * scale).toInt().coerceAtLeast(1)
-                        val result = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
-                        val c = android.graphics.Canvas(result)
-                        val tmp = Bitmap.createScaledBitmap(bmp, sw, sh, true)
-                        c.drawBitmap(tmp, ((targetSize - sw) / 2).toFloat(), ((targetSize - sh) / 2).toFloat(), null)
-                        tmp.recycle()
-                        bmp.recycle()
-                        result
-                    } else bmp
-                    frames.add(scaled)
+                    val scaled = scaleToSquare(bmp, targetSize)
+                    if (scaled != null) frames.add(scaled)
                 }
             } catch (_: Exception) {}
-            i++
         }
         return frames
+    }
+
+    /**
+     * 把位图等比缩放到 targetSize 正方形中（居中留白）。
+     * 源位图只作中转，成功或失败都必须在 finally 里回收，否则缩放抛 OOM 时整批加载全部漏内存。
+     * @return 新位图；失败返回 null
+     */
+    private fun scaleToSquare(bmp: Bitmap, targetSize: Int): Bitmap? {
+        if (bmp.width == targetSize && bmp.height == targetSize) return bmp
+        var result: Bitmap? = null
+        var tmp: Bitmap? = null
+        try {
+            val scale = minOf(targetSize.toFloat() / bmp.width, targetSize.toFloat() / bmp.height)
+            val sw = (bmp.width * scale).toInt().coerceAtLeast(1)
+            val sh = (bmp.height * scale).toInt().coerceAtLeast(1)
+            result = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+            val c = Canvas(result)
+            tmp = Bitmap.createScaledBitmap(bmp, sw, sh, true)
+            c.drawBitmap(tmp, ((targetSize - sw) / 2).toFloat(), ((targetSize - sh) / 2).toFloat(), null)
+            return result
+        } catch (_: Throwable) {
+            try { result?.recycle() } catch (_: Exception) {}
+            return null
+        } finally {
+            try { tmp?.recycle() } catch (_: Exception) {}
+            try { bmp.recycle() } catch (_: Exception) {}
+        }
     }
 
     /**
