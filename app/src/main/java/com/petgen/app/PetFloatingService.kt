@@ -124,14 +124,44 @@ class PetFloatingService : Service() {
     // 记录解码失败的 GIF 索引，避免坏帧/文件损坏导致每 80ms 无限重试；刷新素材或切换 GIF 时自动复位
     @Volatile private var idleLoadFailedIndex = -1
 
+    // 当前真正挂在 ImageView 上的位图：回收一批帧之前必须先确认它不是正在显示的那张，
+    // 否则 View 下一帧绘制会抛 "Canvas: trying to use a recycled bitmap" 直接崩进程
+    @Volatile private var displayedBitmap: Bitmap? = null
+    // 解码串行化锁，只由后台线程持有（整批解码可能几百毫秒到数秒）
+    private val loadLock = Any()
+    // 帧批次 / 待回收队列 / 单飞守卫的状态锁，主线程会短暂持有，必须与解码锁分开，
+    // 否则启动加载期间动画线程会一直等解码结束，表现为启动卡顿甚至 ANR
+    private val stateLock = Any()
+
+    /** 主线程回收一批帧：若其中有正在显示的位图，先换成占位图再回收 */
+    private fun recycleFrames(batch: List<Bitmap>) {
+        if (batch.isEmpty()) return
+        val shown = displayedBitmap
+        if (shown != null && batch.any { it === shown }) {
+            val ph = placeholderBitmap
+            try {
+                if (ph != null && !ph.isRecycled) {
+                    ivPet.setImageBitmap(ph)
+                    displayedBitmap = ph
+                } else {
+                    ivPet.setImageDrawable(null)
+                    displayedBitmap = null
+                }
+            } catch (_: Exception) {}
+        }
+        batch.forEach { try { it.recycle() } catch (_: Exception) {} }
+    }
+
     private fun loadGifList() {
         gifNames = GifUtils.getGifList(this)
         if (currentGifIndex >= gifNames.size) currentGifIndex = 0
     }
 
-    /** 加载指定 GIF 的帧到 currentFrames（延迟回收旧帧避免动画线程竞争） */
-    @Synchronized
-    private fun loadFramesForGif(index: Int): List<Bitmap> {
+    /**
+     * 加载指定 GIF 的帧到 currentFrames（延迟回收旧帧避免动画线程竞争）
+     * 解码阶段持 loadLock 串行化，状态修改只短暂持 stateLock —— 主线程绝不因为解码而阻塞
+     */
+    private fun loadFramesForGif(index: Int): List<Bitmap> = synchronized(loadLock) {
         val loaded = if (index >= 0 && index < gifNames.size) {
             GifUtils.loadGifFrames(this, gifNames[index])
         } else {
@@ -142,23 +172,26 @@ class PetFloatingService : Service() {
         // （一批最多 30 张 512x512 ≈ 30MB）。切换 / 删除 / 刷新 / 启动加载四条后台路径都会走到这里
         if (!isRunning) {
             loaded.forEach { try { it.recycle() } catch (_: Exception) {} }
-            return emptyList()
+            return@synchronized emptyList()
         }
-        val oldFrames = currentFrames
-        currentFrames = loaded
-        // 记录解码结果：失败则锁定该索引不再自动重试，成功则复位
-        idleLoadFailedIndex = if (loaded.isEmpty()) index else -1
+        val oldFrames: List<Bitmap>
+        synchronized(stateLock) {
+            oldFrames = currentFrames
+            currentFrames = loaded
+            // 记录解码结果：失败则锁定该索引不再自动重试，成功则复位
+            idleLoadFailedIndex = if (loaded.isEmpty()) index else -1
+            if (oldFrames.isNotEmpty()) pendingOldFrames.add(oldFrames)
+        }
         if (oldFrames.isNotEmpty()) {
-            pendingOldFrames.add(oldFrames)
             // 延迟回收旧帧，等待动画线程切换到新帧后再回收，避免 recycled bitmap 崩溃
             handler.postDelayed({
-                synchronized(this@PetFloatingService) {
+                synchronized(stateLock) {
                     pendingOldFrames.remove(oldFrames)
                 }
-                oldFrames.forEach { try { it.recycle() } catch (_: Exception) {} }
+                recycleFrames(oldFrames)
             }, 500)
         }
-        return currentFrames
+        loaded
     }
 
     private fun getCurrentIdleFrames(): List<Bitmap> {
@@ -168,7 +201,7 @@ class PetFloatingService : Service() {
         // 该 GIF 已确认解码失败：不再自动重试（等刷新素材 / 切换 GIF 复位）
         if (idleLoadFailedIndex == idx) return emptyList()
         // 单飞：同一时刻只允许一批待机帧解码在后台进行，避免动画帧率把线程池打满
-        synchronized(this) {
+        synchronized(stateLock) {
             if (idleLoadInFlight) return emptyList()
             idleLoadInFlight = true
         }
@@ -246,7 +279,8 @@ class PetFloatingService : Service() {
                 if (isPlayingCustom) {
                     // 自定义 GIF 播放完，回收并回到 idle
                     isPlayingCustom = false
-                    customFrames.forEach { try { it.recycle() } catch (_: Exception) {} }
+                    // 最后显示的那张就在这批里，先换占位再回收，否则下一帧绘制会用已回收位图崩溃
+                    recycleFrames(customFrames)
                     customFrames = emptyList()
                     currentFrame = 0
                     // 重新获取 idle 帧，避免访问已回收的位图
@@ -261,7 +295,10 @@ class PetFloatingService : Service() {
             }
 
             if (currentFrame < frames.size) {
-                try { ivPet.setImageBitmap(frames[currentFrame]) } catch (_: Exception) {}
+                try {
+                    ivPet.setImageBitmap(frames[currentFrame])
+                    displayedBitmap = frames[currentFrame]
+                } catch (_: Exception) {}
                 currentFrame++
             }
 
@@ -320,19 +357,19 @@ class PetFloatingService : Service() {
                 frames.forEach { try { it.recycle() } catch (_: Exception) {} }
                 return@postInBackground
             }
-            synchronized(this@PetFloatingService) {
+            synchronized(stateLock) {
                 pendingSubmitCustomFrames.add(frames)
             }
             // 入队后二次检查：若 onDestroy 已清空队列并 shutdown，post 永远不会执行，必须在此自行回收
             if (!isRunning) {
-                synchronized(this@PetFloatingService) {
+                synchronized(stateLock) {
                     pendingSubmitCustomFrames.remove(frames)
                 }
                 frames.forEach { try { it.recycle() } catch (_: Exception) {} }
                 return@postInBackground
             }
             handler.post {
-                synchronized(this@PetFloatingService) {
+                synchronized(stateLock) {
                     pendingSubmitCustomFrames.remove(frames)
                 }
                 if (!isRunning) {
@@ -340,7 +377,7 @@ class PetFloatingService : Service() {
                     return@post
                 }
                 if (frames.isNotEmpty()) {
-                    customFrames.forEach { try { it.recycle() } catch (_: Exception) {} }
+                    recycleFrames(customFrames)
                     customFrames = frames
                     isPlayingCustom = true
                     currentFrame = 0
@@ -433,20 +470,20 @@ class PetFloatingService : Service() {
                 frames.forEach { try { it.recycle() } catch (_: Exception) {} }
                 return@postInBackground
             }
-            synchronized(this@PetFloatingService) {
+            synchronized(stateLock) {
                 pendingSubmitCustomFrames.add(frames)
                 currentGifIndex = nextIndex
             }
             // 入队后二次检查：Service 已销毁时 onDestroy 已清空队列，post 不会执行，需在此回收
             if (!isRunning) {
-                synchronized(this@PetFloatingService) {
+                synchronized(stateLock) {
                     pendingSubmitCustomFrames.remove(frames)
                 }
                 frames.forEach { try { it.recycle() } catch (_: Exception) {} }
                 return@postInBackground
             }
             handler.post {
-                synchronized(this@PetFloatingService) {
+                synchronized(stateLock) {
                     pendingSubmitCustomFrames.remove(frames)
                 }
                 if (!isRunning) {
@@ -454,7 +491,7 @@ class PetFloatingService : Service() {
                     return@post
                 }
                 if (frames.isNotEmpty()) {
-                    customFrames.forEach { try { it.recycle() } catch (_: Exception) {} }
+                    recycleFrames(customFrames)
                     customFrames = frames
                     isPlayingCustom = true
                     currentFrame = 0
@@ -537,7 +574,8 @@ class PetFloatingService : Service() {
         val target = index.coerceIn(0, gifNames.size - 1)
         currentGifIndex = target
         isPlayingCustom = false
-        customFrames.forEach { try { it.recycle() } catch (_: Exception) {} }
+        // 正在播的这批里可能就有屏幕上的那张，先摘下来再回收
+        recycleFrames(customFrames)
         customFrames = emptyList()
         postInBackground {
             loadFramesForGif(target)
@@ -656,6 +694,7 @@ class PetFloatingService : Service() {
         // 没素材时显示默认占位
         placeholderBitmap = createPlaceholderBitmap()
         ivPet.setImageBitmap(placeholderBitmap)
+        displayedBitmap = placeholderBitmap
 
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -784,14 +823,14 @@ class PetFloatingService : Service() {
         hideEmojiMenu()
         try { windowManager.removeView(petView) } catch (_: Exception) {}
         // 回收位图（含被替换后仍在延迟队列里的旧帧批次，防止泄漏）
-        synchronized(this@PetFloatingService) {
+        synchronized(stateLock) {
             pendingOldFrames.forEach { batch ->
                 batch.forEach { try { it.recycle() } catch (_: Exception) {} }
             }
             pendingOldFrames.clear()
         }
         // 回收尚未提交到主线程的自定义帧批次（回调已被移除，需在此统一兜底）
-        synchronized(this@PetFloatingService) {
+        synchronized(stateLock) {
             pendingSubmitCustomFrames.forEach { batch ->
                 batch.forEach { try { it.recycle() } catch (_: Exception) {} }
             }
@@ -801,6 +840,8 @@ class PetFloatingService : Service() {
         customFrames.forEach { try { it.recycle() } catch (_: Exception) {} }
         placeholderBitmap?.let { try { it.recycle() } catch (_: Exception) {} }
         placeholderBitmap = null
+        // 视图已移除，之后不会再有任何绘制，清掉显示引用
+        displayedBitmap = null
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
