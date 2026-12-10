@@ -78,9 +78,17 @@ object GifUtils {
                     val sh = (workH * scale).toInt().coerceAtLeast(1)
                     val result = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
                     val c = Canvas(result)
-                    val tmp = Bitmap.createScaledBitmap(bitmap, sw, sh, true)
+                    // 目标尺寸与源位图完全相同时 createScaledBitmap 会**原样返回源位图本身**，
+                    // 随后 tmp.recycle() 就把共用的工作位图回收了：下一帧 canvas.drawColor 直接抛
+                    // "Canvas: trying to use a recycled bitmap"，整张 512×N 的 GIF 上传必失败。
+                    // 这种情况改为拷贝一份，兜底再判一次引用，绝不回收工作位图本身。
+                    val tmp = if (sw == workW && sh == workH) {
+                        bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                    } else {
+                        Bitmap.createScaledBitmap(bitmap, sw, sh, true)
+                    }
                     c.drawBitmap(tmp, ((targetSize - sw) / 2).toFloat(), ((targetSize - sh) / 2).toFloat(), null)
-                    tmp.recycle()
+                    if (tmp !== bitmap) try { tmp.recycle() } catch (_: Exception) {}
                     result
                 } else bitmap.copy(Bitmap.Config.ARGB_8888, false)
 
