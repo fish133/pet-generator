@@ -5,10 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.BroadcastReceiver
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
@@ -174,13 +174,26 @@ class PetFloatingService : Service() {
             loaded.forEach { try { it.recycle() } catch (_: Exception) {} }
             return@synchronized emptyList()
         }
-        val oldFrames: List<Bitmap>
-        synchronized(stateLock) {
-            oldFrames = currentFrames
-            currentFrames = loaded
-            // 记录解码结果：失败则锁定该索引不再自动重试，成功则复位
-            idleLoadFailedIndex = if (loaded.isEmpty()) index else -1
-            if (oldFrames.isNotEmpty()) pendingOldFrames.add(oldFrames)
+        var oldFrames: List<Bitmap> = emptyList()
+        // 提交新批次时必须再判一次 isRunning：上面的检查与这里之间有一条极窄的竞态窗口，
+        // onDestroy 恰好在窗口内跑完（回收完 currentFrames、shutdown 线程池）后，这里再赋值就把
+        // 刚解码的整批（最多 30MB）挂在已经销毁的 Service 上，再无人回收。放进锁内与
+        // onDestroy 的回收串行化，并在此自行释放
+        val accepted = synchronized(stateLock) {
+            if (!isRunning) {
+                false
+            } else {
+                oldFrames = currentFrames
+                currentFrames = loaded
+                // 记录解码结果：失败则锁定该索引不再自动重试，成功则复位
+                idleLoadFailedIndex = if (loaded.isEmpty()) index else -1
+                if (oldFrames.isNotEmpty()) pendingOldFrames.add(oldFrames)
+                true
+            }
+        }
+        if (!accepted) {
+            loaded.forEach { try { it.recycle() } catch (_: Exception) {} }
+            return@synchronized emptyList()
         }
         if (oldFrames.isNotEmpty()) {
             // 延迟回收旧帧，等待动画线程切换到新帧后再回收，避免 recycled bitmap 崩溃
@@ -823,7 +836,15 @@ class PetFloatingService : Service() {
         hideEmojiMenu()
         try { windowManager.removeView(petView) } catch (_: Exception) {}
         // 回收位图（含被替换后仍在延迟队列里的旧帧批次，防止泄漏）
+        // currentFrames 的回收必须与 loadFramesForGif 的提交同锁：否则刚解码完的批次可能在
+        // “已判 isRunning”与“真正赋值”的窗口里漏到销毁之后，再无人回收
+        var idleFrames: List<Bitmap> = emptyList()
+        var playingFrames: List<Bitmap> = emptyList()
         synchronized(stateLock) {
+            idleFrames = currentFrames
+            playingFrames = customFrames
+            currentFrames = emptyList()
+            customFrames = emptyList()
             pendingOldFrames.forEach { batch ->
                 batch.forEach { try { it.recycle() } catch (_: Exception) {} }
             }
@@ -836,8 +857,8 @@ class PetFloatingService : Service() {
             }
             pendingSubmitCustomFrames.clear()
         }
-        currentFrames.forEach { try { it.recycle() } catch (_: Exception) {} }
-        customFrames.forEach { try { it.recycle() } catch (_: Exception) {} }
+        idleFrames.forEach { try { it.recycle() } catch (_: Exception) {} }
+        playingFrames.forEach { try { it.recycle() } catch (_: Exception) {} }
         placeholderBitmap?.let { try { it.recycle() } catch (_: Exception) {} }
         placeholderBitmap = null
         // 视图已移除，之后不会再有任何绘制，清掉显示引用
