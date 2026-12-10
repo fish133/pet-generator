@@ -79,15 +79,19 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: 桌宠生成器 v2.5.5
+          name: 桌宠生成器 v2.5.6
           prerelease: false
           make_latest: true
           overwrite_files: true
           files: release-dist/pet-generator-latest.apk
           body: |
-            ## 桌宠生成器 v2.5.5
+            ## 桌宠生成器 v2.5.6
 
             上传任意 GIF 表情包，自动变成可互动的安卓桌面悬浮窗桌宠。
+
+            ### v2.5.6
+            - 修复宽度或高度恰好为 512 的 GIF 上传必失败的问题：缩放时目标尺寸与工作位图一致，Bitmap.createScaledBitmap 会原样返回源位图本身，随后 tmp.recycle() 把共用的工作位图回收，下一帧 canvas.drawColor 抛 "Canvas: trying to use a recycled bitmap"，整张 GIF 解析中断
+            - 修复 onDestroy 与后台解码提交的极窄竞态：解码完成后的 isRunning 检查与真正写入 currentFrames 之间若恰好插入销毁流程，整批新帧（最多约 30MB）会挂到已销毁的 Service 上永久泄漏；现在提交与销毁同锁串行化，销毁时清空引用并回收
 
             ### v2.5.5
             - 待机帧解码锁与状态锁拆分：之前 getCurrentIdleFrames 在主线程取实例锁，而该锁被后台整批解码（最多 30 张 512x512）持有，启动 / 刷新后的加载窗口里主线程会被阻塞几百毫秒到数秒，表现为动画卡死、点击无响应甚至 ANR
