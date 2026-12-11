@@ -125,39 +125,43 @@ object GifUtils {
         val workScale = minOf(1f, 512f / maxOf(width, height))
         val w = (width * workScale).toInt().coerceAtLeast(1)
         val h = (height * workScale).toInt().coerceAtLeast(1)
-        val bmp1 = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val bmp2 = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val c1 = Canvas(bmp1)
-        val c2 = Canvas(bmp2)
-
         var frameCount = 0
         var t = 0
         val step = 20 // 20ms 步长，更密采样减少漏帧
         var iterations = 0
         val maxIterations = 800 // 最多采样 16 秒，防止超长 GIF 导致帧估计卡死
 
+        // 两张采样位图改为嵌套 try/finally：原来两张都在 try 之前一次性创建，
+        // 第二张创建时若 OOM（大尺寸 GIF 常见），第一张已经分配却永远不会被回收
+        val bmp1 = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         try {
-            while (t < duration && iterations < maxIterations) {
-                c2.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR)
-                movie.setTime(t)
-                c2.save()
-                c2.scale(workScale, workScale)
-                movie.draw(c2, 0f, 0f)
-                c2.restore()
+            val bmp2 = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            try {
+                val c1 = Canvas(bmp1)
+                val c2 = Canvas(bmp2)
+                while (t < duration && iterations < maxIterations) {
+                    c2.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR)
+                    movie.setTime(t)
+                    c2.save()
+                    c2.scale(workScale, workScale)
+                    movie.draw(c2, 0f, 0f)
+                    c2.restore()
 
-                if (t == 0 || !bitmapsEqual(bmp1, bmp2)) {
-                    frameCount++
-                    // 复制 bmp2 到 bmp1
-                    c1.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR)
-                    c1.drawBitmap(bmp2, 0f, 0f, null)
+                    if (t == 0 || !bitmapsEqual(bmp1, bmp2)) {
+                        frameCount++
+                        // 复制 bmp2 到 bmp1
+                        c1.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR)
+                        c1.drawBitmap(bmp2, 0f, 0f, null)
+                    }
+                    t += step
+                    iterations++
                 }
-                t += step
-                iterations++
+            } finally {
+                // 采样过程抛异常也要回收第二张采样位图
+                bmp2.recycle()
             }
         } finally {
-            // 采样过程抛异常也要回收两张采样位图
             bmp1.recycle()
-            bmp2.recycle()
         }
 
         // 至少 1 帧，最多 60 帧
