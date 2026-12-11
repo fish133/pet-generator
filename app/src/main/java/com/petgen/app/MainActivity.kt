@@ -71,7 +71,7 @@ class MainActivity : AppCompatActivity() {
             }
             prefs.edit().putString(KEY_BUBBLE_TEXTS, text).apply()
             if (isRunning) {
-                sendBroadcast(Intent("com.petgen.app.UPDATE_BUBBLE"))
+                sendInternalBroadcast("com.petgen.app.UPDATE_BUBBLE")
             }
             Toast.makeText(this, "气泡文案已更新", Toast.LENGTH_SHORT).show()
         }
@@ -87,7 +87,7 @@ class MainActivity : AppCompatActivity() {
                 .putString(KEY_SOUND_TYPE, if (binding.rgSoundChoice.checkedRadioButtonId == binding.rbBingbing.id) "bingbing" else "duck")
                 .apply()
             if (isRunning) {
-                sendBroadcast(Intent("com.petgen.app.UPDATE_SOUND"))
+                sendInternalBroadcast("com.petgen.app.UPDATE_SOUND")
             }
         }
         binding.swClickSound.setOnCheckedChangeListener { _, _ -> saveSoundPref() }
@@ -126,7 +126,7 @@ class MainActivity : AppCompatActivity() {
                 if (isRunning) {
                     val intent = Intent("com.petgen.app.UPDATE_SIZE")
                     intent.putExtra("size", size)
-                    sendBroadcast(intent)
+                    sendBroadcast(intent.setPackage(packageName))
                 }
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
@@ -169,7 +169,7 @@ class MainActivity : AppCompatActivity() {
                         updateGifCount()
                         // 如果桌宠正在运行，通知刷新素材
                         if (isRunning) {
-                            sendBroadcast(Intent("com.petgen.app.REFRESH_GIFS"))
+                            sendInternalBroadcast("com.petgen.app.REFRESH_GIFS")
                         }
                     } else {
                         Toast.makeText(this, "解析失败，请确认是 GIF 格式", Toast.LENGTH_SHORT).show()
@@ -186,6 +186,18 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * 应用内广播统一出口：Service 侧的四个接收器都用 RECEIVER_NOT_EXPORTED 注册，
+     * 裸 Intent(action) 是隐式广播，靠"同应用"这一隐式条件才能命中，Android 后续版本
+     * 会拒绝投递甚至抛异常（Lint: UnsafeImplicitIntentLaunch）。显式限定包名后既不会再被
+     * 拆成隐式广播，也不会被外部应用看到。
+     */
+    private fun sendInternalBroadcast(action: String) {
+        try {
+            sendBroadcast(Intent(action).setPackage(packageName))
+        } catch (_: Exception) {}
     }
 
     /**
