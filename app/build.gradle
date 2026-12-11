@@ -1,4 +1,4 @@
-// 桌宠生成器 v2.5.6 (versionCode 55) - fix 512px GIF upload recycling shared work bitmap, close destroy-vs-commit race on idle frames
+// 桌宠生成器 v2.5.7 (versionCode 56) - scope internal broadcasts to own package (UnsafeImplicitIntentLaunch), fix sample bitmap leak in estimateFrameCount
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
@@ -12,8 +12,8 @@ android {
         applicationId "com.petgen.app"
         minSdk 24
         targetSdk 34
-        versionCode 55
-        versionName "2.5.6"
+        versionCode 56
+        versionName "2.5.7"
     }
 
     signingConfigs {
