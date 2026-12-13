@@ -8,7 +8,9 @@
 
 ## 下载
 
-**[点此下载最新 APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)**（v2.5.8，正式签名）
+**[点此下载最新 APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)**（v2.5.8，debug 签名）
+
+> 当前包为 **debug 签名**（仓库尚未配置正式签名密钥）。可直接安装，但与旧版正式签名不兼容，**安装前请先卸载旧版本**。配置好 CI 签名 secrets 后会自动产出正式签名包。
 
 也可在 [Releases 页面](https://github.com/fish133/pet-generator/releases/tag/latest) 查看。
 
