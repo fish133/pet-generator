@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
 import android.widget.SeekBar
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -20,6 +21,9 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private var isRunning = false
+    private var previewBitmap: android.graphics.Bitmap? = null
+    // 当前预览图对应的 GIF 名，避免 onResume 反复解码同一张
+    private var previewName: String? = null
     private lateinit var prefs: SharedPreferences
 
     companion object {
@@ -28,6 +32,8 @@ class MainActivity : AppCompatActivity() {
         const val KEY_BUBBLE_TEXTS = "bubble_texts"
         const val KEY_CLICK_SOUND = "click_sound_enabled"
         const val KEY_SOUND_TYPE = "sound_type"
+        const val KEY_POS_X = "pet_pos_x"
+        const val KEY_POS_Y = "pet_pos_y"
         const val DEFAULT_SIZE = 280
         private const val REQUEST_PICK_GIF = 1001
     }
@@ -214,10 +220,30 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateGifCount() {
         runInBackground {
-            val count = GifUtils.getGifList(this).size
+            val list = GifUtils.getGifList(this)
+            val count = list.size
+            // 顺手刷新预览图：之前 ivPetPreview 从头到尾没赋过图，顶部白占 176dp 一块空白。
+            // 取列表末尾（名字是时间戳，排序后最新的在最后），刚上传完能立刻看到效果；
+            // onResume 每次回到前台都会调到这里，GIF 没变就不重复解码。
+            val name = list.lastOrNull()
+            val needPreview = name != previewName
+            val preview = if (needPreview) name?.let { GifUtils.loadGifPreview(this, it) } else null
             runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (isFinishing || isDestroyed) {
+                    if (needPreview) preview?.recycle()
+                    return@runOnUiThread
+                }
                 binding.tvGifCount.text = "已上传 $count 个 GIF"
+                if (needPreview) {
+                    val old = previewBitmap
+                    previewBitmap = preview
+                    previewName = name
+                    binding.ivPetPreview.setImageBitmap(preview)
+                    // 换图后再回收旧预览，避免 View 正在绘制它
+                    if (old != null && old !== preview) old.recycle()
+                }
+                // 没有素材时把预览收起来，别在顶部白留一块空白
+                binding.ivPetPreview.visibility = if (previewBitmap == null) View.GONE else View.VISIBLE
             }
         }
     }
@@ -225,6 +251,8 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         ioExecutor.shutdown()
+        previewBitmap?.let { try { it.recycle() } catch (_: Exception) {} }
+        previewBitmap = null
     }
 
     override fun onResume() {

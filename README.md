@@ -8,7 +8,7 @@
 
 ## 下载
 
-**[点此下载最新 APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)**（v2.4.5，正式签名）
+**[点此下载最新 APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)**（v2.5.8，正式签名）
 
 也可在 [Releases 页面](https://github.com/fish133/pet-generator/releases/tag/latest) 查看。
 
@@ -49,6 +49,12 @@
 **音效：** 在主界面气泡文案下方打开「连续点击音效」开关，选择鸭子或冰冰冰音效即可。
 
 ## 更新历史
+
+### v2.5.8
+- 修复发布包未签名、下载后装不上（INSTALL_PARSE_FAILED_NO_CERTIFICATES）：缺少签名 secrets 时 CI 现在直接失败，并在打包后校验签名
+- 修复桌宠尺寸单位错误：dp 存档被当成像素赋给 WindowManager.LayoutParams，density 3 的机器上比标示小约三倍
+- 主界面预览图接上首帧，不再白占一块空白；无素材时自动隐藏
+- 记住拖动后的位置，重启不再跳回左上角
 
 ### v2.4.1
 - 修复超大 GIF 上传时按原始尺寸建 Bitmap 导致的 OOM 崩溃，现限制工作尺寸

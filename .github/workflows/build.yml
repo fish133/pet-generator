@@ -26,6 +26,18 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Require release signing secrets
+        run: |
+          set -e
+          missing=""
+          [ -n "${PETGEN_KEYSTORE_BASE64:-}" ] || missing="$missing PETGEN_KEYSTORE_BASE64"
+          [ -n "${PETGEN_STORE_PASSWORD:-}" ] || missing="$missing PETGEN_STORE_PASSWORD"
+          [ -n "${PETGEN_KEY_PASSWORD:-}" ] || missing="$missing PETGEN_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::缺少签名 secrets:$missing。未签名的 APK 无法安装（INSTALL_PARSE_FAILED_NO_CERTIFICATES），构建中止，避免把装不上的包发到 latest。"
+            exit 1
+          fi
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -66,6 +78,22 @@ jobs:
       - name: Build release APK from source
         run: gradle assembleRelease --no-daemon
 
+      - name: Verify APK is actually signed
+        run: |
+          set -e
+          APK="$(ls app/build/outputs/apk/release/*.apk | head -1)"
+          echo "Checking $APK"
+          BT="$HOME/android-sdk/build-tools/34.0.0"
+          if [ -x "$BT/apksigner" ]; then
+            "$BT/apksigner" verify --print-certs "$APK" || {
+              echo "::error::$APK 未通过 apksigner 校验，没有可用签名，不会发布。"; exit 1; }
+          else
+            # 兜底：未签名的 APK 一定没有签名块与 META-INF 签名文件
+            if ! unzip -l "$APK" | grep -qiE 'META-INF/[^/]+\.(RSA|DSA|EC|SF)$'; then
+              echo "::error::$APK 里没有签名文件，是未签名包，不会发布。"; exit 1
+            fi
+          fi
+
       - name: Stage APK with fixed release name
         run: |
           set -e
@@ -79,15 +107,21 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: 桌宠生成器 v2.5.7
+          name: 桌宠生成器 v2.5.8
           prerelease: false
           make_latest: true
           overwrite_files: true
           files: release-dist/pet-generator-latest.apk
           body: |
-            ## 桌宠生成器 v2.5.7
+            ## 桌宠生成器 v2.5.8
 
             上传任意 GIF 表情包，自动变成可互动的安卓桌面悬浮窗桌宠。
+
+            ### v2.5.8
+            - **修复发布包未签名、下载后装不上**：缺少签名 secrets 时 CI 只产出未签名 APK 却照常发布到 latest，安装时报 INSTALL_PARSE_FAILED_NO_CERTIFICATES。现改为缺少签名配置直接构建失败，并在打包后用 apksigner 校验，未签名就不再发布
+            - **修复桌宠尺寸单位错误**：存档与滑块是 dp，但写进 WindowManager.LayoutParams 的宽高是像素，之前直接把 dp 当 px 用，density 3 的机器上 280 实际只有约 93dp（小了三倍），滑块「80~800dp」名不副实。现统一换算 dp→px
+            - 修复主界面顶部的预览图从未赋值、白占 176dp 空白的问题，现在会显示第一个 GIF 的首帧（按需下采样，不整批解码）；没有素材时自动隐藏
+            - 新增记住桌宠拖动后的位置，重新启动不再跳回固定左上角（存档越界时会夹回屏幕内）
 
             ### v2.5.7
             - 主界面发给桌宠服务的四个广播（改气泡、改音效、改大小、刷新素材）原来是隐式广播，只有靠"同应用"这一隐式条件才能投递到用 RECEIVER_NOT_EXPORTED 注册的接收器；Android 后续版本会拒绝投递甚至抛异常（Lint: UnsafeImplicitIntentLaunch）。现已统一限定包名，只在本应用内投递

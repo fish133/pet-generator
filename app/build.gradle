@@ -1,4 +1,4 @@
-// 桌宠生成器 v2.5.7 (versionCode 56) - scope internal broadcasts to own package (UnsafeImplicitIntentLaunch), fix sample bitmap leak in estimateFrameCount
+// 桌宠生成器 v2.5.8 (versionCode 57) - 签名缺失时构建失败、桌宠尺寸 dp→px 换算、预览图接上、记住拖动位置
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
@@ -12,8 +12,8 @@ android {
         applicationId "com.petgen.app"
         minSdk 24
         targetSdk 34
-        versionCode 56
-        versionName "2.5.7"
+        versionCode 57
+        versionName "2.5.8"
     }
 
     signingConfigs {
