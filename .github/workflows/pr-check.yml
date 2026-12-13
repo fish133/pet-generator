@@ -50,3 +50,12 @@ jobs:
       # 用 debug 变体即可：不需要签名密钥，也能完整走一遍 Kotlin 编译与资源链接
       - name: Compile (assembleDebug)
         run: gradle assembleDebug --no-daemon --stacktrace
+
+      # 把 APK 挂成构建产物，方便下载安装试用（debug 签名，可直装）
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pet-generator-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 7
+          if-no-files-found: error
