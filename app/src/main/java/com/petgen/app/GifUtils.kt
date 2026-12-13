@@ -251,6 +251,33 @@ object GifUtils {
     }
 
     /**
+     * 只读某个 GIF 的第一帧，供主界面预览用（不整批加载，避免为了显示一张图把 30 帧全解出来）。
+     * 按目标尺寸做 inSampleSize 下采样，失败返回 null。
+     */
+    fun loadGifPreview(context: Context, gifName: String, targetPx: Int = 320): Bitmap? {
+        val dir = File(getGifRootDir(context), gifName)
+        // 取帧号最小的那一帧，而不是 frame_1（中间帧缺失时 frame_1 可能不存在）
+        val first = dir.listFiles { _, n -> FRAME_FILE_REGEX.matches(n) }
+            ?.minByOrNull { FRAME_FILE_REGEX.find(it.name)?.groupValues?.get(1)?.toIntOrNull() ?: Int.MAX_VALUE }
+            ?: return null
+        return try {
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(first.absolutePath, bounds)
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= targetPx && bounds.outHeight / (sample * 2) >= targetPx) {
+                sample *= 2
+            }
+            val opts = android.graphics.BitmapFactory.Options().apply {
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+                inSampleSize = sample
+            }
+            android.graphics.BitmapFactory.decodeFile(first.absolutePath, opts)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
      * 删除某个 GIF
      */
     fun deleteGif(context: Context, gifName: String): Boolean {

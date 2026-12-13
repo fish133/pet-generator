@@ -65,7 +65,12 @@ class PetFloatingService : Service() {
     private var layoutParams: WindowManager.LayoutParams? = null
     private var menuView: View? = null
     private lateinit var prefs: SharedPreferences
+    // 单位是 dp（与主界面滑块、存档一致）；写进 WindowManager.LayoutParams 前必须换算成 px
     private var petSize = 280
+
+    /** dp → px：WindowManager.LayoutParams 的宽高是像素，直接把 dp 当 px 用会让桌宠偏小 density 倍 */
+    private fun dpToPx(dp: Int): Int =
+        (dp * resources.displayMetrics.density).toInt().coerceAtLeast(1)
 
     // 音效
     private var soundPool: SoundPool? = null
@@ -453,6 +458,7 @@ class PetFloatingService : Service() {
             MotionEvent.ACTION_UP -> {
                 handler.removeCallbacks(longPressRunnable)
                 val duration = System.currentTimeMillis() - downTime
+                if (isDragging) savePetPosition()
                 if (!isDragging && !longPressTriggered && duration < 350) {
                     playNextGif()
                     playClickSound()
@@ -461,6 +467,7 @@ class PetFloatingService : Service() {
             }
             MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(longPressRunnable)
+                if (isDragging) savePetPosition()
                 true
             }
             else -> false
@@ -663,17 +670,26 @@ class PetFloatingService : Service() {
         menuView = null
     }
 
+    /** 记住拖动后的位置：否则每次重新启动桌宠都会跳回固定的左上角 */
+    private fun savePetPosition() {
+        val lp = layoutParams ?: return
+        try {
+            prefs.edit().putInt(MainActivity.KEY_POS_X, lp.x).putInt(MainActivity.KEY_POS_Y, lp.y).apply()
+        } catch (_: Exception) {}
+    }
+
     // ===== 大小 =====
     private fun updatePetSize(size: Int) {
         // 存档可能来自旧版本/被外部改写，夹取到合法区间，避免负尺寸让 WindowManager 直接抛异常
         petSize = size.coerceIn(80, 800)
         val lp = layoutParams ?: return
-        lp.width = petSize
-        lp.height = petSize
+        val px = dpToPx(petSize)
+        lp.width = px
+        lp.height = px
         // 变大后原坐标可能让桌宠越出屏幕，同步夹取回来，否则右下角的桌宠会被裁掉一半
         val dm = resources.displayMetrics
-        val maxX = (dm.widthPixels - petSize).coerceAtLeast(0)
-        val maxY = (dm.heightPixels - petSize).coerceAtLeast(0)
+        val maxX = (dm.widthPixels - px).coerceAtLeast(0)
+        val maxY = (dm.heightPixels - px).coerceAtLeast(0)
         lp.x = lp.x.coerceIn(0, maxX)
         lp.y = lp.y.coerceIn(0, maxY)
         try { windowManager.updateViewLayout(petView, lp) } catch (_: Exception) {}
@@ -715,14 +731,18 @@ class PetFloatingService : Service() {
             @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
 
         layoutParams = WindowManager.LayoutParams(
-            petSize, petSize,
+            dpToPx(petSize), dpToPx(petSize),
             overlayType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 100
-            y = 300
+            // 恢复上次拖动的位置；存档可能来自旧版本或已被改坏，夹回屏幕内
+            val dm = resources.displayMetrics
+            val maxX = (dm.widthPixels - width).coerceAtLeast(0)
+            val maxY = (dm.heightPixels - height).coerceAtLeast(0)
+            x = prefs.getInt(MainActivity.KEY_POS_X, 100).coerceIn(0, maxX)
+            y = prefs.getInt(MainActivity.KEY_POS_Y, 300).coerceIn(0, maxY)
         }
 
         petView.setOnTouchListener(touchListener)
