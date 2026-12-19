@@ -6,10 +6,15 @@ An Android desktop pet generator — upload any GIF sticker, and it becomes an i
 
 ## Download
 
-**[Download the latest APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)** (v2.4.5, release-signed)
+**[Download the latest APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)** (v2.6.0, debug-signed)
+
+> This build is **debug-signed** (release signing secrets are not configured yet). It installs directly but is not compatible with the old release signature — **uninstall the old version first**. Once CI signing secrets are set, a properly signed build is produced automatically.
 
 Also available on the [Releases page](https://github.com/fish133/pet-generator/releases/tag/latest).
 
+## Screenshots
+
+![Main screen](screenshot-main.jpg)
 
 ## Features
 
@@ -122,6 +127,7 @@ app/src/main/res/raw/
 ├── duck.mp3                 # Duck sound effect
 └── bingbing.mp3             # Bing-bing sound effect
 generate_icon.py             # Icon generation script
+screenshot-main.jpg          # Interface screenshot
 .github/workflows/build.yml  # Auto-release APK
 ```
 
