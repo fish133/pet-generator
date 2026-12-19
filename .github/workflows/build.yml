@@ -107,15 +107,21 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: 桌宠生成器 v2.5.8
+          name: 桌宠生成器 v2.6.0
           prerelease: false
           make_latest: true
           overwrite_files: true
           files: release-dist/pet-generator-latest.apk
           body: |
-            ## 桌宠生成器 v2.5.8
+            ## 桌宠生成器 v2.6.0
 
             上传任意 GIF 表情包，自动变成可互动的安卓桌面悬浮窗桌宠。
+
+            ### v2.6.0
+            - **界面重构**：原来是所有控件居中平铺的一列，没有层级。现在改为「桌宠主卡（预览 + 状态 + 启动按钮）+ 表情包 / 大小 / 气泡 / 音效 四张分组卡片」的布局，加了统一圆角、卡片阴影、主色渐变头图
+            - 配色统一：主色 #3B5BDB + 渐变头图，文字分一级/二级/提示三档，状态栏改成浅色背景配深色图标
+            - 主操作按钮移到头部卡片，尺寸滑块占满卡片宽度，气泡输入框换成带边框的圆角输入区
+            - 控件 ID 全部保留，原有逻辑未改动
 
             ### v2.5.8
             - **修复发布包未签名、下载后装不上**：缺少签名 secrets 时 CI 只产出未签名 APK 却照常发布到 latest，安装时报 INSTALL_PARSE_FAILED_NO_CERTIFICATES。现改为缺少签名配置直接构建失败，并在打包后用 apksigner 校验，未签名就不再发布
