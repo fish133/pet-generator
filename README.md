@@ -8,7 +8,7 @@
 
 ## 下载
 
-**[点此下载最新 APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)**（v2.5.8，debug 签名）
+**[点此下载最新 APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)**（v2.6.0，debug 签名）
 
 > 当前包为 **debug 签名**（仓库尚未配置正式签名密钥）。可直接安装，但与旧版正式签名不兼容，**安装前请先卸载旧版本**。配置好 CI 签名 secrets 后会自动产出正式签名包。
 
@@ -51,6 +51,10 @@
 **音效：** 在主界面气泡文案下方打开「连续点击音效」开关，选择鸭子或冰冰冰音效即可。
 
 ## 更新历史
+
+### v2.6.0
+- 界面重构：主卡 + 分组卡片布局，统一配色、圆角与层级
+- 主操作按钮进头部卡片，滑块占满卡片宽度，输入框统一圆角边框
 
 ### v2.5.8
 - 修复发布包未签名、下载后装不上（INSTALL_PARSE_FAILED_NO_CERTIFICATES）：缺少签名 secrets 时 CI 现在直接失败，并在打包后校验签名

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=420, initial-scale=1">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { width: 420px; background: #F3F5FA; font-family: "Noto Sans CJK SC", "Noto Sans SC", sans-serif; color: #1B2340; padding: 18px 18px 24px; }
+  .hero { background: linear-gradient(135deg, #3B5BDB 0%, #7C93F8 100%); border-radius: 26px; padding: 18px; margin-bottom: 12px; color: #fff; }
+  .hero-top { display: flex; align-items: center; gap: 14px; }
+  .preview { width: 88px; height: 88px; border-radius: 50%; background: rgba(255,255,255,.2); display: flex; align-items: center; justify-content: center; font-size: 40px; flex: none; }
+  .title { font-size: 22px; font-weight: 700; }
+  .status { font-size: 12px; color: #D6DFFF; margin-top: 5px; }
+  .start { display: block; width: 100%; margin-top: 16px; height: 50px; border-radius: 25px; background: #fff; color: #3B5BDB; font-size: 16px; font-weight: 600; border: 0; }
+  .hint { font-size: 11px; color: #D6DFFF; margin-top: 9px; }
+  .card { background: #fff; border-radius: 20px; border: 1px solid #E9EDF6; padding: 16px; margin-bottom: 12px; }
+  .row { display: flex; align-items: center; justify-content: space-between; }
+  .card-title { font-size: 15px; font-weight: 700; }
+  .muted { font-size: 11px; color: #8A93A6; }
+  .primary { color: #3B5BDB; font-size: 12px; }
+  .upload { width: 100%; height: 44px; border-radius: 22px; background: #3B5BDB; color: #fff; font-size: 14px; border: 0; margin-top: 12px; }
+  .label { font-size: 12px; color: #5A6478; margin-top: 14px; margin-bottom: 4px; }
+  .radios { display: flex; }
+  .radios span { flex: 1; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  .dot { width: 15px; height: 15px; border-radius: 50%; border: 2px solid #B9C2D6; display: inline-block; }
+  .dot.on { border-color: #3B5BDB; background: #3B5BDB; box-shadow: inset 0 0 0 3px #fff; }
+  .slider { position: relative; height: 24px; margin-top: 10px; }
+  .track { position: absolute; top: 10px; left: 0; right: 0; height: 4px; background: #DDE3F0; border-radius: 2px; }
+  .fill { position: absolute; top: 10px; left: 0; width: 88px; height: 4px; background: #3B5BDB; border-radius: 2px; }
+  .thumb { position: absolute; top: 3px; left: 80px; width: 18px; height: 18px; border-radius: 50%; background: #3B5BDB; }
+  textarea { width: 100%; height: 78px; border: 1px solid #E3E8F4; background: #F7F9FD; border-radius: 14px; padding: 12px; font-size: 13px; color: #1B2340; font-family: inherit; resize: none; }
+  .switch { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; font-size: 13px; }
+  .sw { width: 40px; height: 22px; border-radius: 11px; background: #DDE3F0; position: relative; }
+  .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; }
+  .ok { color: #2E9E6B; font-size: 11px; }
+</style>
+</head>
+<body>
+  <div class="hero">
+    <div class="hero-top">
+      <div class="preview">🐋</div>
+      <div>
+        <div class="title">桌宠生成器</div>
+        <div class="status">桌宠已关闭</div>
+      </div>
+    </div>
+    <button class="start">启动桌宠</button>
+    <div class="hint">点击桌宠切换表情 · 长按打开菜单</div>
+  </div>
+
+  <div class="card">
+    <div class="row"><div class="card-title">表情包</div><div class="muted">已上传 4 个 GIF</div></div>
+    <button class="upload">上传 GIF 表情包</button>
+    <div class="label">GIF 帧数</div>
+    <div class="radios">
+      <span><i class="dot"></i>12帧</span>
+      <span><i class="dot on"></i>15帧</span>
+      <span><i class="dot"></i>30帧</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row"><div class="card-title">桌宠大小</div><div class="primary">364dp</div></div>
+    <div class="slider">
+      <div class="track"></div><div class="fill"></div><div class="thumb"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">自定义气泡文案（每行一句）</div>
+    <div style="height:12px"></div>
+    <textarea>你好呀
+今天也要加油哦
+摸摸~</textarea>
+    <button class="upload" style="height:42px;margin-top:10px;">确定</button>
+  </div>
+
+  <div class="card">
+    <div class="card-title">音效</div>
+    <div class="switch"><span>连续点击音效</span><div class="sw"></div></div>
+    <div class="radios" style="margin-top:10px;">
+      <span><i class="dot on"></i>鸭子音效</span>
+      <span><i class="dot"></i>冰冰冰音效</span>
+    </div>
+  </div>
+</body>
+</html>
