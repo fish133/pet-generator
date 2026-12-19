@@ -10,11 +10,6 @@ An Android desktop pet generator — upload any GIF sticker, and it becomes an i
 
 Also available on the [Releases page](https://github.com/fish133/pet-generator/releases/tag/latest).
 
-## Screenshots
-
-| Main screen | Settings screen |
-| --- | --- |
-| ![Main screen](screenshot-main.png) | ![Settings screen](screenshot-settings.png) |
 
 ## Features
 
@@ -127,8 +122,6 @@ app/src/main/res/raw/
 ├── duck.mp3                 # Duck sound effect
 └── bingbing.mp3             # Bing-bing sound effect
 generate_icon.py             # Icon generation script
-screenshot-main.png          # Main screen screenshot
-screenshot-settings.png      # Settings screen screenshot
 .github/workflows/build.yml  # Auto-release APK
 ```
 
