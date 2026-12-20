@@ -94,26 +94,32 @@ jobs:
             fi
           fi
 
-      - name: Stage APK with fixed release name
+      - name: Read version and stage APK
+        id: ver
         run: |
           set -e
+          VERSION="$(sed -n 's/.*versionName "\([^"]*\)".*/\1/p' app/build.gradle | head -1)"
+          test -n "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           mkdir -p release-dist
           SRC="$(ls app/build/outputs/apk/release/*.apk | head -1)"
           echo "Source APK: $SRC"
+          cp "$SRC" "release-dist/pet-generator-v${VERSION}.apk"
           cp "$SRC" release-dist/pet-generator-latest.apk
+          sha256sum release-dist/*.apk
           ls -la release-dist
 
-      - name: Publish release APK
+      - name: Publish versioned release APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: 桌宠生成器 v2.6.1
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: 桌宠生成器 v${{ steps.ver.outputs.version }}
           prerelease: false
           make_latest: true
           overwrite_files: true
-          files: release-dist/pet-generator-latest.apk
+          files: release-dist/pet-generator-v${{ steps.ver.outputs.version }}.apk
           body: |
-            ## 桌宠生成器 v2.6.1
+            ## 桌宠生成器 v${{ steps.ver.outputs.version }}
 
             上传任意 GIF 表情包，自动变成可互动的安卓桌面悬浮窗桌宠。
 
@@ -253,3 +259,18 @@ jobs:
 
             ### v2.2.0
             - 上传 GIF 时可选择帧数：12帧 / 15帧 / 30帧
+
+      - name: Update rolling latest alias
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: 桌宠生成器 最新版（v${{ steps.ver.outputs.version }}）
+          prerelease: false
+          make_latest: false
+          overwrite_files: true
+          files: release-dist/pet-generator-latest.apk
+          body: |
+            ## 桌宠生成器 最新版（v${{ steps.ver.outputs.version }}）
+
+            这是固定下载别名，始终指向最近一次 CI 发布的正式签名 APK。
+            版本更新日志与历史版本请查看 Releases 列表中的 `v${{ steps.ver.outputs.version }}`。
