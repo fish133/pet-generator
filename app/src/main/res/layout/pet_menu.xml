@@ -19,7 +19,8 @@
             android:layout_height="48dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:paddingHorizontal="16dp">
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp">
 
             <TextView
                 android:id="@+id/tvMenuTitle"
@@ -49,9 +50,9 @@
             android:background="#EEEEEE" />
 
         <ScrollView
+            android:id="@+id/menuScroll"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:maxHeight="360dp">
+            android:layout_height="wrap_content">
 
             <LinearLayout
                 android:id="@+id/menuContent"

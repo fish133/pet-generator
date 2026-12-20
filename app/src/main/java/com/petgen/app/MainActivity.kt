@@ -159,13 +159,10 @@ class MainActivity : AppCompatActivity() {
             else -> 15
         }
         Toast.makeText(this, "正在解析 GIF（${maxFrames}帧）...", Toast.LENGTH_SHORT).show()
-        var outputDir: File? = null
+        val outputDir = File(GifUtils.getGifRootDir(this), "gif_${System.currentTimeMillis()}")
         runInBackground {
             try {
-                // 生成唯一名称（用时间戳）
-                val gifName = "gif_${System.currentTimeMillis()}"
-                outputDir = File(GifUtils.getGifRootDir(this), gifName)
-                val frames = GifUtils.extractGifFrames(this, uri, outputDir!!, maxFrames = maxFrames, targetSize = 512)
+                val frames = GifUtils.extractGifFrames(this, uri, outputDir, maxFrames = maxFrames, targetSize = 512)
 
                 runOnUiThread {
                     // 上传期间 Activity 已被销毁（用户按返回）：此时不能再碰 binding，也没必要刷新计数
@@ -179,13 +176,13 @@ class MainActivity : AppCompatActivity() {
                         }
                     } else {
                         Toast.makeText(this, "解析失败，请确认是 GIF 格式", Toast.LENGTH_SHORT).show()
-                        outputDir?.deleteRecursively()
+                        outputDir.deleteRecursively()
                     }
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
                 // 异常中断时清理半成品目录与损坏帧，避免残留磁盘垃圾
-                outputDir?.deleteRecursively()
+                outputDir.deleteRecursively()
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     Toast.makeText(this, "解析出错：${e.message}", Toast.LENGTH_SHORT).show()

@@ -116,6 +116,7 @@ class PetFloatingService : Service() {
     @Volatile private var gifNames: List<String> = emptyList()   // 所有 GIF 名称
     // 后台线程整批替换、主线程动画每 80ms 读取，加 @Volatile 保证主线程能看到最新批次
     @Volatile private var currentFrames: List<Bitmap> = emptyList()   // 当前正在播放的帧
+    @Volatile private var currentFramesIndex = -1            // currentFrames 属于哪个 GIF 索引
     @Volatile private var currentGifIndex = 0                // 当前 idle 用的 GIF 索引
     private var isPlayingCustom = false                       // 是否正在播放点击触发的 GIF
     private var customFrames: List<Bitmap> = emptyList()     // 点击触发播放的帧
@@ -167,8 +168,11 @@ class PetFloatingService : Service() {
      * 解码阶段持 loadLock 串行化，状态修改只短暂持 stateLock —— 主线程绝不因为解码而阻塞
      */
     private fun loadFramesForGif(index: Int): List<Bitmap> = synchronized(loadLock) {
-        val loaded = if (index >= 0 && index < gifNames.size) {
-            GifUtils.loadGifFrames(this, gifNames[index])
+        // 列表可能在上面判空之后被后台的 loadGifList 改短（刷新素材/删除），直接下标会抛
+        // IndexOutOfBoundsException 崩掉线程池线程；用 getOrNull 拿快照
+        val name = gifNames.getOrNull(index)
+        val loaded = if (name != null) {
+            GifUtils.loadGifFrames(this, name)
         } else {
             emptyList()
         }
@@ -190,6 +194,7 @@ class PetFloatingService : Service() {
             } else {
                 oldFrames = currentFrames
                 currentFrames = loaded
+                currentFramesIndex = index
                 // 记录解码结果：失败则锁定该索引不再自动重试，成功则复位
                 idleLoadFailedIndex = if (loaded.isEmpty()) index else -1
                 if (oldFrames.isNotEmpty()) pendingOldFrames.add(oldFrames)
@@ -213,7 +218,21 @@ class PetFloatingService : Service() {
     }
 
     private fun getCurrentIdleFrames(): List<Bitmap> {
-        if (currentFrames.isNotEmpty()) return currentFrames
+        if (currentFrames.isNotEmpty()) {
+            // 点击切换 / 菜单切换后 currentGifIndex 已是新索引，但 currentFrames 可能还是旧
+            // 索引的待机帧；不清掉就会「播回旧 GIF」，用户看到的切换像没生效
+            if (currentFramesIndex == currentGifIndex || currentFramesIndex < 0) return currentFrames
+            var stale: List<Bitmap> = emptyList()
+            synchronized(stateLock) {
+                if (currentFramesIndex != currentGifIndex) {
+                    stale = currentFrames
+                    currentFrames = emptyList()
+                    currentFramesIndex = -1
+                    idleLoadFailedIndex = -1
+                }
+            }
+            if (stale.isNotEmpty()) recycleFrames(stale)
+        }
         val idx = currentGifIndex
         if (gifNames.isEmpty() || idx !in gifNames.indices) return emptyList()
         // 该 GIF 已确认解码失败：不再自动重试（等刷新素材 / 切换 GIF 复位）
@@ -544,7 +563,19 @@ class PetFloatingService : Service() {
         val tvTitle = menuView!!.findViewById<TextView>(R.id.tvMenuTitle)
         val btnClose = menuView!!.findViewById<View>(R.id.btnMenuClose)
         val scrollContent = menuView!!.findViewById<LinearLayout>(R.id.menuContent)
+        val menuScroll = menuView!!.findViewById<android.widget.ScrollView>(R.id.menuScroll)
         val btnExit = menuView!!.findViewById<TextView>(R.id.btnExitPet)
+
+        // ScrollView 没有 android:maxHeight 这个属性，原来写在 XML 里并不生效：
+        // GIF 多于 8 个时菜单会被撑到屏幕外，关闭按钮和「关闭桌宠」都点不到
+        val maxMenuHeight = (resources.displayMetrics.heightPixels * 0.5f).toInt()
+        menuScroll.post {
+            if (menuScroll.height > maxMenuHeight) {
+                val lp = menuScroll.layoutParams
+                lp.height = maxMenuHeight
+                menuScroll.layoutParams = lp
+            }
+        }
 
         tvTitle.text = "选择 GIF（${gifNames.size}个）"
 
@@ -597,15 +628,21 @@ class PetFloatingService : Service() {
         // 正在播的这批里可能就有屏幕上的那张，先摘下来再回收
         recycleFrames(customFrames)
         customFrames = emptyList()
-        postInBackground {
-            loadFramesForGif(target)
-            handler.post {
-                if (!isRunning) return@post
-                currentFrame = 0
-                hideEmojiMenu()
-                Toast.makeText(this@PetFloatingService, "已切换到 GIF ${target + 1}", Toast.LENGTH_SHORT).show()
+        // 待机帧若还是旧 GIF 的，立刻清掉：动画线程下一帧就会去加载新索引，
+        // 不用再排一次后台解码（否则动画线程和这里会各解一遍同一批帧）
+        var stale: List<Bitmap> = emptyList()
+        synchronized(stateLock) {
+            if (currentFramesIndex != target) {
+                stale = currentFrames
+                currentFrames = emptyList()
+                currentFramesIndex = -1
             }
         }
+        if (stale.isNotEmpty()) recycleFrames(stale)
+        idleLoadFailedIndex = -1
+        currentFrame = 0
+        hideEmojiMenu()
+        Toast.makeText(this, "已切换到 GIF ${target + 1}", Toast.LENGTH_SHORT).show()
     }
 
     private fun deleteGifFromMenu(name: String) {
@@ -696,9 +733,31 @@ class PetFloatingService : Service() {
     }
 
     // ===== 生命周期 =====
+
+    /**
+     * startForegroundService 要求服务在 5 秒内调用 startForeground，否则系统直接判 ANR 崩掉。
+     * 以前它放在 onCreate 末尾，若 addView 抛 SecurityException（悬浮窗权限刚被撤销）会先
+     * stopSelf()+return，永远走不到 startForeground，必崩。现在在 onCreate 最开始就调用。
+     */
+    private fun startForegroundNow() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(NOTIFICATION_ID, buildNotification(),
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(NOTIFICATION_ID, buildNotification())
+            }
+        } catch (e: Exception) {
+            // 兜底：不带类型启动
+            try { startForeground(NOTIFICATION_ID, buildNotification()) } catch (_: Exception) {}
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        // 必须在任何可能提前 return 的逻辑之前调用，见 startForegroundNow 注释
+        startForegroundNow()
         prefs = getSharedPreferences(MainActivity.PREFS_NAME, MODE_PRIVATE)
         petSize = prefs.getInt(MainActivity.KEY_SIZE, MainActivity.DEFAULT_SIZE).coerceIn(80, 800)
         loadBubbleTexts()
@@ -785,18 +844,16 @@ class PetFloatingService : Service() {
             loadFramesForGif(currentGifIndex)
         }
 
-        // Android 14+ 必须传入前台服务类型；用 specialUse 适合长期运行的桌宠
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(NOTIFICATION_ID, buildNotification(),
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            } else {
-                startForeground(NOTIFICATION_ID, buildNotification())
-            }
-        } catch (e: Exception) {
-            // 兜底：不带类型启动
-            try { startForeground(NOTIFICATION_ID, buildNotification()) } catch (_: Exception) {}
-        }
+    }
+
+    /**
+     * 已经在前台时再 startForegroundService 一次，系统仍要求这次也调用 startForeground；
+     * 不覆盖 onStartCommand 就由默认实现返回 START_STICKY_COMPATIBILITY（不重启），
+     * 进程被系统回收后桌宠就消失了。这里显式返回 START_STICKY 并再补一次 startForeground。
+     */
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startForegroundNow()
+        return START_STICKY
     }
 
     private var placeholderBitmap: Bitmap? = null
@@ -864,6 +921,7 @@ class PetFloatingService : Service() {
             idleFrames = currentFrames
             playingFrames = customFrames
             currentFrames = emptyList()
+            currentFramesIndex = -1
             customFrames = emptyList()
             pendingOldFrames.forEach { batch ->
                 batch.forEach { try { it.recycle() } catch (_: Exception) {} }
