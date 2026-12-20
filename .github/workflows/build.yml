@@ -107,15 +107,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: 桌宠生成器 v2.6.0
+          name: 桌宠生成器 v2.6.1
           prerelease: false
           make_latest: true
           overwrite_files: true
           files: release-dist/pet-generator-latest.apk
           body: |
-            ## 桌宠生成器 v2.6.0
+            ## 桌宠生成器 v2.6.1
 
             上传任意 GIF 表情包，自动变成可互动的安卓桌面悬浮窗桌宠。
+
+            ### v2.6.1
+            - **修复浅色导航栏上导航键几乎不可见**：v2.6.0 把导航栏底色改成浅色却没声明深色导航图标，三键导航的白色图标压在浅色底上很难看清；Android 7.x 系统只支持白色导航图标，保持默认深色导航栏。现 Android 8.0+ 启用深色导航图标，7.x 保持默认深色导航栏
 
             ### v2.6.0
             - **界面重构**：原来是所有控件居中平铺的一列，没有层级。现在改为「桌宠主卡（预览 + 状态 + 启动按钮）+ 表情包 / 大小 / 气泡 / 音效 四张分组卡片」的布局，加了统一圆角、卡片阴影、主色渐变头图
