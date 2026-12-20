@@ -6,7 +6,7 @@ An Android desktop pet generator — upload any GIF sticker, and it becomes an i
 
 ## Download
 
-**[Download the latest APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)** (v2.6.0, debug-signed)
+**[Download the latest APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)** (v2.6.2, debug-signed)
 
 > This build is **debug-signed** (release signing secrets are not configured yet). It installs directly but is not compatible with the old release signature — **uninstall the old version first**. Once CI signing secrets are set, a properly signed build is produced automatically.
 
@@ -47,6 +47,24 @@ Also available on the [Releases page](https://github.com/fish133/pet-generator/r
 **Sound effects:** below the bubble text on the main screen, enable "Tap Sound Effect" and choose Duck or Bing-bing.
 
 ## Changelog
+
+### v2.6.2
+- Fixed a crash when starting the pet: `startForeground` was called too late (at the end of `onCreate`), so when `addView` failed early the `startForegroundService` 5-second contract was violated
+- Added `onStartCommand` returning `START_STICKY` so the pet is restored after the process is reclaimed
+- Fixed a flash of the old GIF after switching GIFs by tap or from the menu
+- Fixed the GIF menu growing past the screen with many items (`ScrollView` has no `android:maxHeight` attribute)
+- Fixed an out-of-bounds crash when deleting/refreshing stickers
+
+### v2.6.1
+- Fixed navigation keys being nearly invisible on the light navigation bar (dark nav icons on Android 8.0+, default dark bar on 7.x)
+
+### v2.6.0
+- UI refactor: hero card plus grouped cards for stickers, size, bubbles and sound; unified colors, rounded corners and hierarchy
+
+### v2.5.8
+- Fixed unsigned APK in releases
+- Fixed dp being used as px for the pet size
+- Wired up the main-screen preview; remembers dragged position
 
 ### v2.4.1
 - Fixed OOM crash when uploading oversized GIFs by creating a Bitmap at its original size; work size is now capped

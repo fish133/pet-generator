@@ -8,7 +8,7 @@
 
 ## 下载
 
-**[点此下载最新 APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)**（v2.6.0，debug 签名）
+**[点此下载最新 APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)**（v2.6.2，debug 签名）
 
 > 当前包为 **debug 签名**（仓库尚未配置正式签名密钥）。可直接安装，但与旧版正式签名不兼容，**安装前请先卸载旧版本**。配置好 CI 签名 secrets 后会自动产出正式签名包。
 
@@ -49,6 +49,16 @@
 **音效：** 在主界面气泡文案下方打开「连续点击音效」开关，选择鸭子或冰冰冰音效即可。
 
 ## 更新历史
+
+### v2.6.2
+- 修复启动桌宠时可能直接崩溃：`startForeground` 调用时机太晚（放在 `onCreate` 末尾，`addView` 失败提前返回时 5 秒内没调到它）
+- 补上 `onStartCommand` 返回 `START_STICKY`，进程被系统回收后桌宠会自动恢复
+- 修复点击/菜单切换 GIF 后又闪回旧图的问题
+- 修复素材多时 GIF 菜单超出屏幕（`ScrollView` 的 `maxHeight` 原写法无效）、关闭按钮点不到
+- 修复删除/刷新素材时按旧下标取 GIF 名导致的越界崩溃
+
+### v2.6.1
+- 修复浅色导航栏上导航键几乎不可见：Android 8.0+ 启用深色导航图标，7.x 保持默认深色导航栏
 
 ### v2.6.0
 - 界面重构：主卡 + 分组卡片布局，统一配色、圆角与层级
