@@ -494,13 +494,15 @@ class PetFloatingService : Service() {
     }
 
     private fun playNextGif() {
-        if (gifNames.size <= 1) {
+        // gifNames 会被后台线程整批替换；先取一次快照，避免判断与取模之间列表被换成空列表导致除零
+        val names = gifNames
+        if (names.size <= 1) {
             currentFrame = 0
             return
         }
-        val nextIndex = (currentGifIndex + 1) % gifNames.size
+        val nextIndex = (currentGifIndex + 1) % names.size
         // 后台线程执行时列表可能已变短，先取名称再提交任务，避免按下标取值越界崩溃
-        val nextName = gifNames.getOrNull(nextIndex) ?: return
+        val nextName = names.getOrNull(nextIndex) ?: return
         postInBackground {
             val frames = GifUtils.loadGifFrames(this, nextName)
             if (frames.isEmpty()) return@postInBackground
@@ -621,8 +623,10 @@ class PetFloatingService : Service() {
     private fun switchToGif(index: Int) {
         // 菜单里的下标来自建菜单那一刻的列表快照，期间若有后台刷新/删除把列表改短，
         // 直接把越界值写进 currentGifIndex 会让 getCurrentIdleFrames 永远返回空、桌宠变空白
-        if (gifNames.isEmpty()) return
-        val target = index.coerceIn(0, gifNames.size - 1)
+        // 先取快照：gifNames 可能被后台线程并发替换，两次读取之间变空会让 coerceIn(0, -1) 抛异常
+        val names = gifNames
+        if (names.isEmpty()) return
+        val target = index.coerceIn(0, names.size - 1)
         currentGifIndex = target
         isPlayingCustom = false
         // 正在播的这批里可能就有屏幕上的那张，先摘下来再回收
@@ -646,11 +650,12 @@ class PetFloatingService : Service() {
     }
 
     private fun deleteGifFromMenu(name: String) {
-        if (gifNames.size <= 1) {
+        val names = gifNames
+        if (names.size <= 1) {
             Toast.makeText(this, "至少保留一个 GIF", Toast.LENGTH_SHORT).show()
             return
         }
-        val removedIndex = gifNames.indexOf(name)
+        val removedIndex = names.indexOf(name)
         postInBackground {
             GifUtils.deleteGif(this, name)
             // 目录扫描与索引夹取均放后台线程，避免主线程 listFiles 造成卡顿/ANR
