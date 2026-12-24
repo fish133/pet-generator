@@ -1,4 +1,4 @@
-// 桌宠生成器 v2.6.2 (versionCode 60) - 修复启动即崩溃（startForeground 太晚）与 GIF 切换回旧图等问题
+// 桌宠生成器 v2.6.3 (versionCode 61) - 修复切换/点击 GIF 时列表并发变化的空列表竞态
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
@@ -12,8 +12,8 @@ android {
         applicationId "com.petgen.app"
         minSdk 24
         targetSdk 34
-        versionCode 60
-        versionName "2.6.2"
+        versionCode 61
+        versionName "2.6.3"
     }
 
     signingConfigs {

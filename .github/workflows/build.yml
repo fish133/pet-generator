@@ -123,6 +123,9 @@ jobs:
 
             上传任意 GIF 表情包，自动变成可互动的安卓桌面悬浮窗桌宠。
 
+            ### v2.6.3
+            - **修复并发改列表时的越界/除零隐患**：切换 GIF、长按删除时先对 `gifNames` 取一次快照再判断和取下标，避免后台线程恰好刷新或清空素材列表时，`coerceIn(0, -1)` 抛异常或取模除零导致崩溃
+
             ### v2.6.2
             - **修复启动桌宠时可能直接崩溃**：`startForegroundService` 要求 5 秒内调用 `startForeground`，之前放在 `onCreate` 末尾，若悬浮窗权限被撤销（`addView` 抛 SecurityException）会先 `stopSelf()` 返回，再也走不到 `startForeground`，系统直接判 ANR 崩溃。现在一开始就 `startForeground`
             - **修复进程被回收后桌宠消失**：补上 `onStartCommand` 返回 `START_STICKY`，重复启动也不会漏掉 `startForeground`
