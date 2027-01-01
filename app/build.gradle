@@ -1,4 +1,4 @@
-// 桌宠生成器 v2.6.3 (versionCode 61) - 修复切换/点击 GIF 时列表并发变化的空列表竞态
+// 桌宠生成器 v2.7.0 (versionCode 62) - 新增 GIF 上传前裁剪、宠物包导入导出（含 v2.6.3 的列表并发修复）
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
@@ -12,8 +12,8 @@ android {
         applicationId "com.petgen.app"
         minSdk 24
         targetSdk 34
-        versionCode 61
-        versionName "2.6.3"
+        versionCode 62
+        versionName "2.7.0"
     }
 
     signingConfigs {

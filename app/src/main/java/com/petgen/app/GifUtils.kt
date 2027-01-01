@@ -22,7 +22,9 @@ object GifUtils {
         gifUri: Uri,
         outputDir: File,
         maxFrames: Int = 15,
-        targetSize: Int = 512
+        targetSize: Int = 512,
+        startFraction: Float = 0f,
+        endFraction: Float = 1f
     ): List<File> {
         if (!outputDir.exists()) outputDir.mkdirs()
 
@@ -41,10 +43,21 @@ object GifUtils {
         if (width <= 0 || height <= 0) return emptyList()
 
         val totalFrames = estimateFrameCount(movie)
-        val frameIndices = if (totalFrames <= maxFrames) {
-            (0 until totalFrames).toList()
-        } else {
-            (0 until maxFrames).map { (it * totalFrames / maxFrames).coerceAtMost(totalFrames - 1) }
+        // 裁剪：只取 [startFraction, endFraction] 这一段里的帧（按帧序近似，和原来的
+        //「总帧数/时长」映射一致）。end 必须 > start，否则退化成只取一帧
+        var safeStart = startFraction.coerceIn(0f, 1f)
+        var safeEnd = endFraction.coerceIn(0f, 1f)
+        if (safeEnd < safeStart) safeEnd = safeStart
+        val startIdx = (safeStart * totalFrames).toInt().coerceIn(0, totalFrames - 1)
+        val endIdx = kotlin.math.ceil((safeEnd * totalFrames).toDouble()).toInt()
+            .coerceIn(startIdx + 1, totalFrames)
+        val rangeCount = endIdx - startIdx
+        val frameIndices = when {
+            rangeCount <= maxFrames -> (startIdx until endIdx).toList()
+            maxFrames <= 1 -> listOf(startIdx)
+            else -> (0 until maxFrames)
+                .map { i -> startIdx + i * (rangeCount - 1) / (maxFrames - 1) }
+                .distinct()
         }
 
         val savedFiles = mutableListOf<File>()
@@ -110,6 +123,26 @@ object GifUtils {
         }
 
         return savedFiles
+    }
+
+    data class GifInfo(val durationMs: Int, val width: Int, val height: Int)
+
+    /** 读 GIF 时长/尺寸，给上传前的裁剪对话框用；失败返回 null */
+    fun readGifInfo(context: Context, gifUri: Uri): GifInfo? {
+        val inputStream = try {
+            context.contentResolver.openInputStream(gifUri)
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        val movie = try {
+            Movie.decodeStream(inputStream)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try { inputStream.close() } catch (_: Exception) {}
+        }
+        if (movie == null) return null
+        return GifInfo(movie.duration(), movie.width(), movie.height())
     }
 
     /**
@@ -201,16 +234,13 @@ object GifUtils {
      * 加载某个 GIF 的所有帧为 Bitmap（缩放到 512x512 节省内存）
      */
     fun loadGifFrames(context: Context, gifName: String, targetSize: Int = 512): List<Bitmap> {
-        val dir = File(getGifRootDir(context), gifName)
         val frames = mutableListOf<Bitmap>()
         val opts = android.graphics.BitmapFactory.Options().apply {
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         // 按帧号排序读取：之前是 frame_1、frame_2… 顺序探测，一旦中间某帧缺失（压缩失败被删除、
         // 或者文件被外部清理）就在缺口处 break，后面完好的帧永远播不到，动画凭空少一截
-        val frameFiles = dir.listFiles { _, n -> FRAME_FILE_REGEX.matches(n) }
-            ?.sortedBy { FRAME_FILE_REGEX.find(it.name)?.groupValues?.get(1)?.toIntOrNull() ?: Int.MAX_VALUE }
-            ?: emptyList()
+        val frameFiles = getFrameFiles(context, gifName)
         for (file in frameFiles) {
             try {
                 val bmp = android.graphics.BitmapFactory.decodeFile(file.absolutePath, opts)
@@ -275,6 +305,14 @@ object GifUtils {
         } catch (_: Throwable) {
             null
         }
+    }
+
+    /** 某个 GIF 的帧文件，按帧号排序（frame_1、frame_2…）；目录不存在返回空 */
+    fun getFrameFiles(context: Context, gifName: String): List<File> {
+        val dir = File(getGifRootDir(context), gifName)
+        return dir.listFiles { _, n -> FRAME_FILE_REGEX.matches(n) }
+            ?.sortedBy { FRAME_FILE_REGEX.find(it.name)?.groupValues?.get(1)?.toIntOrNull() ?: Int.MAX_VALUE }
+            ?: emptyList()
     }
 
     /**
