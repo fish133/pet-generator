@@ -9,10 +9,15 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.View
 import android.widget.SeekBar
+import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.petgen.app.databinding.ActivityMainBinding
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -24,6 +29,7 @@ class MainActivity : AppCompatActivity() {
     private var previewBitmap: android.graphics.Bitmap? = null
     // 当前预览图对应的 GIF 名，避免 onResume 反复解码同一张
     private var previewName: String? = null
+    private var gifCount = 0
     private lateinit var prefs: SharedPreferences
 
     companion object {
@@ -36,6 +42,8 @@ class MainActivity : AppCompatActivity() {
         const val KEY_POS_Y = "pet_pos_y"
         const val DEFAULT_SIZE = 280
         private const val REQUEST_PICK_GIF = 1001
+        private const val REQUEST_EXPORT_PACK = 1002
+        private const val REQUEST_IMPORT_PACK = 1003
     }
 
     // 后台线程池随 Activity 生命周期关闭，避免静态线程池常驻
@@ -120,6 +128,54 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // 宠物包：导出到用户选的 zip，或从 zip 导入
+        binding.btnExportPack.setOnClickListener {
+            if (gifCount == 0) {
+                Toast.makeText(this, "还没有可导出的 GIF", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/zip"
+                putExtra(
+                    Intent.EXTRA_TITLE,
+                    "pet-pack-${SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())}.zip"
+                )
+            }
+            try {
+                startActivityForResult(intent, REQUEST_EXPORT_PACK)
+            } catch (e: Exception) {
+                Toast.makeText(this, "无法打开文件保存器", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        binding.btnImportPack.setOnClickListener {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(
+                    Intent.EXTRA_MIME_TYPES,
+                    arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")
+                )
+            }
+            try {
+                startActivityForResult(intent, REQUEST_IMPORT_PACK)
+            } catch (e: Exception) {
+                val fallback = Intent(Intent.ACTION_GET_CONTENT).apply {
+                    type = "*/*"
+                    putExtra(
+                        Intent.EXTRA_MIME_TYPES,
+                        arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")
+                    )
+                }
+                try {
+                    startActivityForResult(fallback, REQUEST_IMPORT_PACK)
+                } catch (ex: Exception) {
+                    Toast.makeText(this, "无法打开文件选择器", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
         binding.btnToggle.setOnClickListener {
             if (isRunning) stopPet() else startPet()
         }
@@ -144,14 +200,155 @@ class MainActivity : AppCompatActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_PICK_GIF && resultCode == Activity.RESULT_OK) {
-            data?.data?.let { uri ->
-                handleGifUpload(uri)
+        if (resultCode != Activity.RESULT_OK) return
+        when (requestCode) {
+            REQUEST_PICK_GIF -> data?.data?.let { startTrimFlow(it) }
+            REQUEST_EXPORT_PACK -> data?.data?.let { exportPackTo(it) }
+            REQUEST_IMPORT_PACK -> data?.data?.let { importPackFrom(it) }
+        }
+    }
+
+    /** 选完 GIF 后先读时长，弹裁剪对话框；读不到时长（静态图/无 duration）直接整段提取 */
+    private fun startTrimFlow(uri: Uri) {
+        Toast.makeText(this, "正在读取 GIF…", Toast.LENGTH_SHORT).show()
+        runInBackground {
+            val info = GifUtils.readGifInfo(this, uri)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (info == null || info.durationMs <= 0) {
+                    handleGifUpload(uri, 0f, 1f)
+                } else {
+                    showTrimDialog(uri, info.durationMs)
+                }
             }
         }
     }
 
-    private fun handleGifUpload(uri: Uri) {
+    private fun showTrimDialog(uri: Uri, durationMs: Int) {
+        val view = layoutInflater.inflate(R.layout.dialog_trim, null)
+        val sbStart = view.findViewById<SeekBar>(R.id.sbTrimStart)
+        val sbEnd = view.findViewById<SeekBar>(R.id.sbTrimEnd)
+        val tvInfo = view.findViewById<TextView>(R.id.tvTrimInfo)
+        var syncing = false
+
+        fun updateInfo() {
+            val totalSec = durationMs / 1000.0
+            val startSec = totalSec * sbStart.progress / 100.0
+            val endSec = totalSec * sbEnd.progress / 100.0
+            tvInfo.text = String.format(
+                Locale.US,
+                "时长 %.1f 秒 · 已选 %.1f ~ %.1f 秒",
+                totalSec, startSec, endSec
+            )
+        }
+
+        val listener = object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (syncing) return
+                // 开始必须小于结束，两个滑块互相夹住
+                syncing = true
+                if (sbEnd.progress <= sbStart.progress) {
+                    if (seekBar?.id == R.id.sbTrimEnd) {
+                        sbStart.progress = (sbEnd.progress - 1).coerceAtLeast(0)
+                        // 结束滑块拖到 0 时上面会把开始也压到 0，仍不满足 start < end
+                        if (sbEnd.progress <= sbStart.progress) sbEnd.progress = 1
+                    } else {
+                        sbEnd.progress = (sbStart.progress + 1).coerceAtMost(100)
+                    }
+                }
+                syncing = false
+                updateInfo()
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        }
+        sbStart.setOnSeekBarChangeListener(listener)
+        sbEnd.setOnSeekBarChangeListener(listener)
+        updateInfo()
+
+        AlertDialog.Builder(this)
+            .setTitle("裁剪 GIF")
+            .setView(view)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("提取片段") { _, _ ->
+                val start = sbStart.progress / 100f
+                val end = sbEnd.progress / 100f
+                if (end <= start) {
+                    Toast.makeText(this, "片段为空，请调整滑块", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                handleGifUpload(uri, start, end)
+            }
+            .show()
+    }
+
+    private fun exportPackTo(uri: Uri) {
+        Toast.makeText(this, "正在打包宠物包…", Toast.LENGTH_SHORT).show()
+        runInBackground {
+            try {
+                val out = contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("无法写入所选文件")
+                val count = out.use { PetPackUtils.exportPack(this, it, prefs) }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    Toast.makeText(this, "已导出 $count 个 GIF 的宠物包", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    Toast.makeText(this, "导出失败：${e.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun importPackFrom(uri: Uri) {
+        Toast.makeText(this, "正在导入宠物包…", Toast.LENGTH_SHORT).show()
+        runInBackground {
+            try {
+                val input = contentResolver.openInputStream(uri)
+                    ?: throw IllegalStateException("无法读取所选文件")
+                val result = input.use { PetPackUtils.importPack(this, it, prefs) }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    applyPrefsToUi()
+                    // 换素材后强制重新取预览
+                    previewName = null
+                    updateGifCount()
+                    if (isRunning) {
+                        sendInternalBroadcast("com.petgen.app.REFRESH_GIFS")
+                        sendInternalBroadcast("com.petgen.app.UPDATE_BUBBLE")
+                        sendInternalBroadcast("com.petgen.app.UPDATE_SOUND")
+                        sendInternalBroadcast("com.petgen.app.UPDATE_SIZE")
+                    }
+                    Toast.makeText(this, "已导入 ${result.gifCount} 个 GIF 和外观设置", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    Toast.makeText(this, "导入失败：${e.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    /** 导入宠物包后把 prefs 里的设置回填到界面（会触发对应的监听器，广播更新） */
+    private fun applyPrefsToUi() {
+        val size = prefs.getInt(KEY_SIZE, DEFAULT_SIZE).coerceIn(80, 800)
+        binding.sbSize.progress = size - 80
+        binding.tvSizeValue.text = "${size}dp"
+        val bubble = prefs.getString(KEY_BUBBLE_TEXTS, "")
+        binding.etBubbleTexts.setText(bubble ?: "")
+        binding.swClickSound.isChecked = prefs.getBoolean(KEY_CLICK_SOUND, false)
+        val savedSoundType = prefs.getString(KEY_SOUND_TYPE, "duck")
+        binding.rgSoundChoice.check(
+            if (savedSoundType == "bingbing") binding.rbBingbing.id else binding.rbDuck.id
+        )
+    }
+
+    private fun handleGifUpload(uri: Uri, startFraction: Float = 0f, endFraction: Float = 1f) {
         // 读取用户选择的帧数
         val maxFrames = when (binding.rgFrameCount.checkedRadioButtonId) {
             binding.rb12.id -> 12
@@ -162,7 +359,11 @@ class MainActivity : AppCompatActivity() {
         val outputDir = File(GifUtils.getGifRootDir(this), "gif_${System.currentTimeMillis()}")
         runInBackground {
             try {
-                val frames = GifUtils.extractGifFrames(this, uri, outputDir, maxFrames = maxFrames, targetSize = 512)
+                val frames = GifUtils.extractGifFrames(
+                    this, uri, outputDir,
+                    maxFrames = maxFrames, targetSize = 512,
+                    startFraction = startFraction, endFraction = endFraction
+                )
 
                 runOnUiThread {
                     // 上传期间 Activity 已被销毁（用户按返回）：此时不能再碰 binding，也没必要刷新计数
@@ -230,6 +431,7 @@ class MainActivity : AppCompatActivity() {
                     if (needPreview) preview?.recycle()
                     return@runOnUiThread
                 }
+                gifCount = count
                 binding.tvGifCount.text = "已上传 $count 个 GIF"
                 if (needPreview) {
                     val old = previewBitmap

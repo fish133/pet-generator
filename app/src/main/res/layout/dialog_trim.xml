@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <TextView
+        android:id="@+id/tvTrimInfo"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="时长 -- 秒 · 已选 -- ~ -- 秒"
+        android:textSize="14sp"
+        android:textColor="@color/text" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="18dp"
+        android:text="开始"
+        android:textSize="13sp"
+        android:textColor="@color/text_secondary" />
+
+    <SeekBar
+        android:id="@+id/sbTrimStart"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:max="99"
+        android:progress="0" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="结束"
+        android:textSize="13sp"
+        android:textColor="@color/text_secondary" />
+
+    <SeekBar
+        android:id="@+id/sbTrimEnd"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:max="100"
+        android:progress="100" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:text="拖动滑块选择要保留的片段；只会提取这一段里的帧，帧数仍按上方的 GIF 帧数设置"
+        android:textSize="12sp"
+        android:textColor="@color/muted" />
+
+</LinearLayout>

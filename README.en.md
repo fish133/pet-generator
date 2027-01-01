@@ -6,7 +6,7 @@ An Android desktop pet generator — upload any GIF sticker, and it becomes an i
 
 ## Download
 
-**[Download the latest APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)** (v2.6.2, debug-signed)
+**[Download the latest APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)** (v2.7.0, debug-signed)
 
 > This build is **debug-signed** (release signing secrets are not configured yet). It installs directly but is not compatible with the old release signature — **uninstall the old version first**. Once CI signing secrets are set, a properly signed build is produced automatically.
 
@@ -20,6 +20,8 @@ Also available on the [Releases page](https://github.com/fish133/pet-generator/r
 
 - **GIF to pet**: pick any GIF from your gallery, frames are extracted automatically
 - **Frame count options**: choose 12 / 15 / 30 frames when uploading, balancing smoothness and detail
+- **Trim before upload**: after picking a GIF, drag two sliders to choose the segment to keep (by percentage of duration); only frames inside that range are extracted
+- **Pet pack import/export**: bundle GIFs with bubbles, size and sound settings into a zip; import merges GIFs and applies the pack's appearance settings
 - **Tap to switch GIF**: tap the pet to play the next GIF
 - **Random emoji**: every 10-40 seconds a random GIF emoji plays, then returns to idle
 - **Tap sound effects**: optional duck or bing-bing sound, plays when you tap the pet
@@ -38,15 +40,23 @@ Also available on the [Releases page](https://github.com/fish133/pet-generator/r
 1. Install and open the app
 2. Choose GIF frame count (12/15/30)
 3. Tap "Upload GIF Sticker" and pick a GIF from your gallery
-4. Wait for parsing to finish ("N frames extracted")
-5. Tap "Start Pet" and grant the floating window permission
-6. The pet appears on your screen
+4. Drag the two sliders to choose the segment to keep, then tap "Extract segment"
+5. Wait for parsing to finish ("N frames extracted")
+6. Tap "Start Pet" and grant the floating window permission
+7. The pet appears on your screen
 
 **Controls:** tap to switch GIF - long-press for menu - drag to move
 
 **Sound effects:** below the bubble text on the main screen, enable "Tap Sound Effect" and choose Duck or Bing-bing.
 
 ## Changelog
+
+### v2.7.0
+- Added trim-before-upload: after picking a GIF, a dialog with start/end sliders chooses the segment to extract
+- Added pet pack import/export: bundle GIFs plus bubble text, size and sound settings into a zip; import merges GIFs and applies appearance settings, with path/size/entry validation
+
+### v2.6.3
+- Fixed out-of-bounds / divide-by-zero risks when the sticker list is concurrently replaced during switch/delete (snapshot the list before indexing)
 
 ### v2.6.2
 - Fixed a crash when starting the pet: `startForeground` was called too late (at the end of `onCreate`), so when `addView` failed early the `startForegroundService` 5-second contract was violated
