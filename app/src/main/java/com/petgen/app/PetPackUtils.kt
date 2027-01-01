@@ -30,7 +30,9 @@ object PetPackUtils {
     private const val MAX_MANIFEST_BYTES = 256L * 1024
     private const val MAX_FRAME_BYTES = 8L * 1024 * 1024
     private const val MAX_GIFS = 200
-    private const val MAX_FRAMES_PER_GIF = 120
+    // 与 App 上传界面的最大帧数选项（30 帧）保持一致：播放时会把整批帧解成 512×512 ARGB_8888
+    // 位图常驻内存（每帧约 1MB），原来放到 120 帧约 120MB，第三方/被改过的包导入后会直接把进程 OOM
+    private const val MAX_FRAMES_PER_GIF = 30
     private val GIF_NAME_REGEX = Regex("^[A-Za-z0-9_-]{1,64}$")
     private val FRAME_NAME_REGEX = Regex("^frame_\\d+\\.png$")
 
@@ -98,9 +100,10 @@ object PetPackUtils {
                 val buffer = ByteArray(8 * 1024)
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    if (entry.isDirectory) continue
+                    // 目录条目也要计入总数：否则一个塞满海量空目录的 zip 可以绕过条目上限空转主循环
                     entryCount++
                     if (entryCount > MAX_ENTRIES) throw IllegalArgumentException("宠物包条目太多")
+                    if (entry.isDirectory) continue
 
                     // 统一成正斜杠，并拒绝绝对路径 / 含 .. 的路径（zip slip）
                     val name = entry.name.replace('\\', '/')
