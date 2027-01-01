@@ -8,9 +8,9 @@
 
 ## 下载
 
-**[点此下载最新 APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)**（v2.7.0，debug 签名）
+**[点此下载最新 APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)**（Releases 当前为 v2.7.0，debug 签名）
 
-> 当前包为 **debug 签名**（仓库尚未配置正式签名密钥）。可直接安装，但与旧版正式签名不兼容，**安装前请先卸载旧版本**。配置好 CI 签名 secrets 后会自动产出正式签名包。
+> 源码已更新到 **v2.7.1**（versionCode 63）。仓库尚未配置正式签名 secrets，CI 还产不出正式签名包，Releases 上的 latest 仍是 v2.7.0 的 **debug 签名**包。可直接安装，但与正式签名版不兼容，**安装前请先卸载旧版本**。配置好 CI 签名 secrets 后会自动产出 v2.7.1 正式签名包。
 
 也可在 [Releases 页面](https://github.com/fish133/pet-generator/releases/tag/latest) 查看。
 
@@ -52,6 +52,10 @@
 **音效：** 在主界面气泡文案下方打开「连续点击音效」开关，选择鸭子或冰冰冰音效即可。
 
 ## 更新历史
+
+### v2.7.1
+- 修复导入宠物包可能 OOM：单个 GIF 帧数上限从 120 收紧到 30（与上传界面 30 帧上限一致），避免第三方或被改过的包让播放时整批 512×512 位图（120 帧约 120MB）撑爆内存
+- 修复 zip 条目上限可被目录条目绕过：导入校验现在把目录条目也计入条目总数，防止海量空目录绕过上限空转
 
 ### v2.7.0
 - 新增上传前裁剪：选完 GIF 先读时长，弹窗里用「开始 / 结束」两个滑块挑片段，只提取这一段里的帧，不再只能整段均匀抽帧
@@ -154,7 +158,8 @@ Release 签名口令和 keystore 不进 Git：本地可在 `local.properties` �
 app/src/main/java/com/petgen/app/
 ├── MainActivity.kt          # 主界面
 ├── PetFloatingService.kt    # 悬浮窗服务
-└── GifUtils.kt              # GIF解析工具
+├── GifUtils.kt              # GIF解析工具
+└── PetPackUtils.kt          # 宠物包导入导出
 app/src/main/res/raw/
 ├── duck.mp3                 # 鸭子音效
 └── bingbing.mp3             # 冰冰冰音效

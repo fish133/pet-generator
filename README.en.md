@@ -6,9 +6,9 @@ An Android desktop pet generator — upload any GIF sticker, and it becomes an i
 
 ## Download
 
-**[Download the latest APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)** (v2.7.0, debug-signed)
+**[Download the latest APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)** (Releases currently v2.7.0, debug-signed)
 
-> This build is **debug-signed** (release signing secrets are not configured yet). It installs directly but is not compatible with the old release signature — **uninstall the old version first**. Once CI signing secrets are set, a properly signed build is produced automatically.
+> Source is now at **v2.7.1** (versionCode 63). Release signing secrets are not configured yet, so CI cannot publish a release-signed build; the `latest` asset is still the **debug-signed** v2.7.0. It installs directly but is not compatible with the release signature — **uninstall the old version first**. Once CI signing secrets are set, v2.7.1 will be published as a properly signed build.
 
 Also available on the [Releases page](https://github.com/fish133/pet-generator/releases/tag/latest).
 
@@ -50,6 +50,10 @@ Also available on the [Releases page](https://github.com/fish133/pet-generator/r
 **Sound effects:** below the bubble text on the main screen, enable "Tap Sound Effect" and choose Duck or Bing-bing.
 
 ## Changelog
+
+### v2.7.1
+- Fixed potential OOM when importing pet packs: capped frames per GIF at 30 (matching the 30-frame upload limit), so third-party or modified packs cannot blow up memory with a batch of 512x512 bitmaps (120 frames ≈ 120MB)
+- Fixed the zip entry limit being bypassable via directory entries: directory entries are now counted toward the entry limit
 
 ### v2.7.0
 - Added trim-before-upload: after picking a GIF, a dialog with start/end sliders chooses the segment to extract
@@ -150,7 +154,8 @@ Release signing credentials and keystore are not committed. Locally put `petgen.
 app/src/main/java/com/petgen/app/
 ├── MainActivity.kt          # Main screen
 ├── PetFloatingService.kt    # Floating window service
-└── GifUtils.kt              # GIF parsing utilities
+├── GifUtils.kt              # GIF parsing utilities
+└── PetPackUtils.kt          # Pet pack import/export
 app/src/main/res/raw/
 ├── duck.mp3                 # Duck sound effect
 └── bingbing.mp3             # Bing-bing sound effect
