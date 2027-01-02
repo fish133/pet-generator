@@ -130,22 +130,22 @@ class MainActivity : AppCompatActivity() {
 
         // 宠物包：导出到用户选的 zip，或从 zip 导入
         binding.btnExportPack.setOnClickListener {
-            if (gifCount == 0) {
-                Toast.makeText(this, "还没有可导出的 GIF", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "application/zip"
-                putExtra(
-                    Intent.EXTRA_TITLE,
-                    "pet-pack-${SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())}.zip"
-                )
-            }
-            try {
-                startActivityForResult(intent, REQUEST_EXPORT_PACK)
-            } catch (e: Exception) {
-                Toast.makeText(this, "无法打开文件保存器", Toast.LENGTH_SHORT).show()
+            // gifCount 是后台扫描后回填的；刚启动时可能还是 0，先后台确认一次再弹保存框
+            if (gifCount > 0) {
+                launchExportPicker()
+            } else {
+                runInBackground {
+                    val count = GifUtils.getGifList(this).size
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        gifCount = count
+                        if (count == 0) {
+                            Toast.makeText(this, "还没有可导出的 GIF", Toast.LENGTH_SHORT).show()
+                        } else {
+                            launchExportPicker()
+                        }
+                    }
+                }
             }
         }
 
@@ -205,6 +205,22 @@ class MainActivity : AppCompatActivity() {
             REQUEST_PICK_GIF -> data?.data?.let { startTrimFlow(it) }
             REQUEST_EXPORT_PACK -> data?.data?.let { exportPackTo(it) }
             REQUEST_IMPORT_PACK -> data?.data?.let { importPackFrom(it) }
+        }
+    }
+
+    private fun launchExportPicker() {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/zip"
+            putExtra(
+                Intent.EXTRA_TITLE,
+                "pet-pack-${SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())}.zip"
+            )
+        }
+        try {
+            startActivityForResult(intent, REQUEST_EXPORT_PACK)
+        } catch (e: Exception) {
+            Toast.makeText(this, "无法打开文件保存器", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -289,9 +305,17 @@ class MainActivity : AppCompatActivity() {
                 val out = contentResolver.openOutputStream(uri)
                     ?: throw IllegalStateException("无法写入所选文件")
                 val count = out.use { PetPackUtils.exportPack(this, it, prefs) }
+                if (count == 0) {
+                    // 扫描和点击之间 GIF 被删光：别留一个空 zip
+                    try { contentResolver.delete(uri, null, null) } catch (_: Exception) {}
+                }
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    Toast.makeText(this, "已导出 $count 个 GIF 的宠物包", Toast.LENGTH_SHORT).show()
+                    if (count == 0) {
+                        Toast.makeText(this, "还没有可导出的 GIF", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this, "已导出 $count 个 GIF 的宠物包", Toast.LENGTH_SHORT).show()
+                    }
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -320,7 +344,16 @@ class MainActivity : AppCompatActivity() {
                         sendInternalBroadcast("com.petgen.app.REFRESH_GIFS")
                         sendInternalBroadcast("com.petgen.app.UPDATE_BUBBLE")
                         sendInternalBroadcast("com.petgen.app.UPDATE_SOUND")
-                        sendInternalBroadcast("com.petgen.app.UPDATE_SIZE")
+                        // UPDATE_SIZE 必须带 size extra：服务端是 getIntExtra("size", petSize)，
+                        // 原来空 extra 的广播会取回旧值，等于空操作
+                        val importedSize = prefs.getInt(KEY_SIZE, DEFAULT_SIZE).coerceIn(80, 800)
+                        try {
+                            sendBroadcast(
+                                Intent("com.petgen.app.UPDATE_SIZE")
+                                    .setPackage(packageName)
+                                    .putExtra("size", importedSize)
+                            )
+                        } catch (_: Exception) {}
                     }
                     Toast.makeText(this, "已导入 ${result.gifCount} 个 GIF 和外观设置", Toast.LENGTH_SHORT).show()
                 }
