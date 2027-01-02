@@ -1,4 +1,4 @@
-// 桌宠生成器 v2.7.1 (versionCode 63) - 限制导入宠物包单 GIF 帧数防 OOM、目录条目计入 zip 条目上限
+// 桌宠生成器 v2.7.2 (versionCode 64) - 帧像素尺寸校验 + 解码采样、导出上限预检、导入后尺寸广播补 extra
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
@@ -12,8 +12,8 @@ android {
         applicationId "com.petgen.app"
         minSdk 24
         targetSdk 34
-        versionCode 63
-        versionName "2.7.1"
+        versionCode 64
+        versionName "2.7.2"
     }
 
     signingConfigs {

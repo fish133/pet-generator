@@ -10,7 +10,7 @@
 
 **[点此下载最新 APK](https://github.com/fish133/pet-generator/releases/download/latest/pet-generator-latest.apk)**（Releases 当前为 v2.7.0，debug 签名）
 
-> 源码已更新到 **v2.7.1**（versionCode 63）。仓库尚未配置正式签名 secrets，CI 还产不出正式签名包，Releases 上的 latest 仍是 v2.7.0 的 **debug 签名**包。可直接安装，但与正式签名版不兼容，**安装前请先卸载旧版本**。配置好 CI 签名 secrets 后会自动产出 v2.7.1 正式签名包。
+> 源码已更新到 **v2.7.2**（versionCode 64）。仓库尚未配置正式签名 secrets，CI 还产不出正式签名包，Releases 上的 latest 仍是 v2.7.0 的 **debug 签名**包。可直接安装，但与正式签名版不兼容，**安装前请先卸载旧版本**。配置好 CI 签名 secrets 后会自动产出 v2.7.2 正式签名包。
 
 也可在 [Releases 页面](https://github.com/fish133/pet-generator/releases/tag/latest) 查看。
 
@@ -52,6 +52,13 @@
 **音效：** 在主界面气泡文案下方打开「连续点击音效」开关，选择鸭子或冰冰冰音效即可。
 
 ## 更新历史
+
+### v2.7.2
+- 修复导入宠物包只校验字节数、不校验像素尺寸的问题：超大尺寸的帧（压缩后体积可以很小）会在播放解码时 OOM 崩进程；导入/导出现在都按文件头检查帧宽高（上限 1024px），`loadGifFrames` 按最长边用 `inSampleSize` 采样解码并兜住 `Throwable`（含 OOM）
+- 修复导出不设上限、自己导出的包可能导不回来：导出前按导入侧同一组上限预检（GIF ≤200、单 GIF ≤30 帧、总条目 ≤6400、总大小 ≤300MB、帧尺寸 ≤1024px、单帧 ≤8MB、manifest ≤256KB），超出直接报错；条目上限从 6000 调到 6400 以容纳 200×30 帧 + manifest + 目录条目
+- 修复导入后 `UPDATE_SIZE` 广播不带 `size`（服务端取回旧值，空操作）：现在带上导入后的尺寸
+- 修复旧版（v2.7.0）导入的超长 GIF 仍可能 OOM、导出被拒：播放和导出统一只取前 30 帧；导入遇到超过 30 帧的 GIF 会明确报错，不再静默过滤
+- 修复刚启动时 `gifCount` 还没回填，点「导出宠物包」误报「还没有可导出的 GIF」
 
 ### v2.7.1
 - 修复导入宠物包可能 OOM：单个 GIF 帧数上限从 120 收紧到 30（与上传界面 30 帧上限一致），避免第三方或被改过的包让播放时整批 512×512 位图（120 帧约 120MB）撑爆内存

@@ -13,6 +13,9 @@ object GifUtils {
     // 帧文件名格式：frame_1.png、frame_2.png……
     private val FRAME_FILE_REGEX = Regex("^frame_(\\d+)\\.png$")
 
+    // 播放/导出时单个 GIF 最多加载的帧数，与上传界面最大帧数和宠物包导入上限一致
+    const val MAX_PLAYBACK_FRAMES = 30
+
     /**
      * 从 Uri 解析 GIF，提取最多 maxFrames 帧，保存到目标目录
      * @return 保存的帧文件列表
@@ -233,24 +236,52 @@ object GifUtils {
     /**
      * 加载某个 GIF 的所有帧为 Bitmap（缩放到 512x512 节省内存）
      */
-    fun loadGifFrames(context: Context, gifName: String, targetSize: Int = 512): List<Bitmap> {
+    fun loadGifFrames(
+        context: Context,
+        gifName: String,
+        targetSize: Int = 512,
+        maxFrames: Int = MAX_PLAYBACK_FRAMES
+    ): List<Bitmap> {
         val frames = mutableListOf<Bitmap>()
-        val opts = android.graphics.BitmapFactory.Options().apply {
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
         // 按帧号排序读取：之前是 frame_1、frame_2… 顺序探测，一旦中间某帧缺失（压缩失败被删除、
         // 或者文件被外部清理）就在缺口处 break，后面完好的帧永远播不到，动画凭空少一截
-        val frameFiles = getFrameFiles(context, gifName)
+        // 旧版本（v2.7.0）可能导入过最多 120 帧的 GIF；这里统一只加载前 30 帧，
+        // 否则升级后旧数据仍会整批解码，120 张 512×512 位图约 120MB，可能 OOM
+        val frameFiles = getFrameFiles(context, gifName).take(maxFrames.coerceAtLeast(1))
         for (file in frameFiles) {
             try {
+                // 先读尺寸再按 inSampleSize 解码：帧文件可能来自导入的宠物包，单帧 ≤8MB 并不代表
+                // 像素尺寸小（纯色大图 PNG 压缩后很小），直接全尺寸解码会 OOM；采样后最长边 < 2×targetSize
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) continue
+                val opts = android.graphics.BitmapFactory.Options().apply {
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                    inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, targetSize)
+                }
                 val bmp = android.graphics.BitmapFactory.decodeFile(file.absolutePath, opts)
                 if (bmp != null) {
                     val scaled = scaleToSquare(bmp, targetSize)
                     if (scaled != null) frames.add(scaled)
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {
+                // 单帧解码失败（含 OOM）不能拖垮整批或崩掉线程池线程，跳过这一帧继续
+            }
         }
         return frames
+    }
+
+    /**
+     * 解码采样率：让解码后的最长边小于 2×targetSize，避免超大图全尺寸解码 OOM，
+     * 同时保留足够像素给 scaleToSquare。按最长边算，极端长条图（如 20000×100）也不会全尺寸解码。
+     */
+    private fun sampleSizeFor(width: Int, height: Int, targetSize: Int): Int {
+        val maxDim = maxOf(width, height)
+        var sample = 1
+        while (maxDim / (sample * 2) >= targetSize) {
+            sample *= 2
+        }
+        return sample
     }
 
     /**
@@ -293,13 +324,11 @@ object GifUtils {
         return try {
             val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
             android.graphics.BitmapFactory.decodeFile(first.absolutePath, bounds)
-            var sample = 1
-            while (bounds.outWidth / (sample * 2) >= targetPx && bounds.outHeight / (sample * 2) >= targetPx) {
-                sample *= 2
-            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             val opts = android.graphics.BitmapFactory.Options().apply {
                 inPreferredConfig = Bitmap.Config.ARGB_8888
-                inSampleSize = sample
+                // 按最长边采样：极端长条图（如 20000×100）按短边判断会把最长边全尺寸解码
+                inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, targetPx)
             }
             android.graphics.BitmapFactory.decodeFile(first.absolutePath, opts)
         } catch (_: Throwable) {
